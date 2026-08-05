@@ -112,6 +112,13 @@
       </div>
       <div id="project-bar-status" class="project-bar-status" style="display: none;"></div>
       <div class="project-bar-actions">
+        <button id="btn-project-share" class="btn btn-secondary btn-sm" title="Copier un lien qui rouvre ce projet à l'endroit exact où vous êtes">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+          </svg>
+          Partager
+        </button>
         <button id="btn-project-diff" class="btn btn-secondary btn-sm" title="Voir ce qui sera poussé">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line>
@@ -659,6 +666,8 @@
   <!-- Moteur d'abstraction Input → Output -->
   <script src="/lib/transform-engine.js"></script>
   <script src="/field-constraints.js"></script>
+  <!-- État de navigation porté par l'URL (liens partageables) -->
+  <script src="/app-url-state.js"></script>
   <!-- Application logic -->
   <script src="/app.js"></script>
   <!-- Graph engine -->

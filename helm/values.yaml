@@ -141,6 +141,11 @@ app:
     # -- Expiration d'un verrou de champ abandonné (ms)
     lockTtlMs: 120000
 
+    # -- Durée de conservation d'un brouillon partagé après le départ du dernier
+    #    participant (ms). Le brouillon vit en mémoire : il permet de recharger
+    #    sa page sans perdre des modifications non publiées.
+    draftTtlMs: 1800000
+
     # -- Délai maximal d'une commande Git (ms)
     gitTimeoutMs: 120000
 

@@ -406,6 +406,33 @@
   pointer-events: none;
 }
 
+/* Même verrou, sur les champs en ligne des cartes du mode graphique. Les
+   cartes étant nettement plus compactes, le cadre est collé au champ et le
+   badge réduit à l'initiale du porteur du verrou. */
+.graph-node-field.rt-locked {
+  position: relative;
+  opacity: 0.72;
+}
+
+.graph-node-field.rt-locked::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 5px;
+  border: 1px dashed var(--rt-lock-color, #f59e0b);
+  pointer-events: none;
+}
+
+.graph-node-field .rt-lock-badge {
+  top: -7px;
+  right: 2px;
+  padding: 0 5px;
+  font-size: 0.58rem;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .rt-lock-badge {
   position: absolute;
   top: -9px;

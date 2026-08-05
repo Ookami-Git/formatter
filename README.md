@@ -19,7 +19,8 @@ Générateur de formulaire dynamique qui produit du **JSON**, **YAML** ou **HCL/
 - 📥 **Import** — Coller une configuration existante pour la modifier via le formulaire
 - 🔐 **Source Git privée** — Charger le schéma depuis un dépôt Git privé (GitHub/GitLab) via token
 - 🗃️ **Gestion de projets Git** — Parcourir les groupes/projets GitLab, ouvrir un projet et publier sur une branche de travail dédiée ([détails](#️-gestion-de-projets-git))
-- 👥 **Collaboration temps réel** — Bulles de présence et verrouillage des champs quand plusieurs personnes éditent le même projet
+- 🔗 **Liens partageables** — L'URL suit votre position (projet, mode visuel ou formulaire, onglet, objet ouvert) et la rejoue chez le destinataire ([détails](#-liens-directs-via-url))
+- 👥 **Collaboration temps réel** — Bulles de présence, verrouillage des champs et brouillon partagé (les ajouts, suppressions et renommages arrivent chez les autres participants) quand plusieurs personnes éditent le même projet
 - 🏗️ **Terraform natif** — Parse directement les fichiers `variables.tf` avec validation, types complexes, etc.
 - ✅ **Healthcheck** — Endpoint `/healthz` pour Kubernetes liveness/readiness probes
 - 📋 **Copier en 1 clic** — Bouton de copie dans le presse-papier
@@ -91,6 +92,9 @@ Les liens entre nœuds représentent leur hiérarchie. Les breadcrumbs permetten
 
 Le panneau **Aperçu code** à droite est mis à jour en direct. Il peut être réduit, basculé entre YAML, JSON et HCL/tfvars, puis copié dans le presse-papier.
 
+Quand un projet Git est ouvert à plusieurs, les champs des cartes et du tiroir participent au
+[verrouillage temps réel](#collaboration-temps-réel) au même titre que ceux du mode formulaire.
+
 ### Mode formulaire
 
 Le mode **Formulaire** affiche les mêmes champs dans une vue plus linéaire. Il reste préférable pour une saisie dense ou pour relire rapidement les valeurs. Le résultat généré est également mis à jour en direct, peut ignorer les valeurs vides, changer de format et être copié.
@@ -110,7 +114,8 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 |---|---|
 | **Projets** | Ouvre l’arborescence des projets Git (visible uniquement si la couche projets est configurée). |
 | Bulles de présence | Utilisateurs actuellement sur le même projet. |
-| Barre de projet | Projet ouvert, `branche source → branche de travail`, fichier généré, et le bouton **Pousser les changements**. |
+| Barre de projet | Projet ouvert, `branche source → branche de travail`, fichier généré, et les boutons **Partager** / **Pousser les changements**. |
+| **Partager** | Copie un lien qui rouvre le projet à l’endroit exact où vous êtes (mode, onglet, objet ouvert). |
 | Sélecteur **Configuration** | Change de schéma lorsque le mode multi-configurations est activé. |
 | Sélecteur **Branche** | Charge une autre branche quand la configuration utilise Git. |
 | **Recharger** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. |
@@ -150,6 +155,7 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 | `FORMATTER_WORK_BRANCH` | Branche de travail sur laquelle atterrissent toutes les éditions | `formatter` | Non |
 | `FORMATTER_MANIFEST_PATH` | Nom du fichier de configuration projet | `.formatter.yml` | Non |
 | `FORMATTER_LOCK_TTL_MS` | Expiration d'un verrou de champ abandonné | `120000` | Non |
+| `FORMATTER_DRAFT_TTL_MS` | Conservation d'un brouillon partagé après le départ du dernier participant | `1800000` | Non |
 | `GIT_TIMEOUT_MS` | Délai maximal d'une commande Git | `120000` | Non |
 | `HTTP_CLIENT_TIMEOUT_MS` | Délai maximal des appels à l'API de la forge | `30000` | Non |
 
@@ -189,7 +195,7 @@ app:
         existingTokenSecret: "my-git-secret"  # → utilise un Secret existant (clé: GIT_TOKEN)
 ```
 
-> **Note :** L'injection est automatique — GitHub reçoit `https://TOKEN@github.com/...`, GitLab reçoit `https://oauth2:TOKEN@gitlab.com/...`. Le token est masqué dans les logs serveur.
+> **Note :** L'injection est automatique — GitHub reçoit `https://TOKEN@github.com/...`, GitLab reçoit `https://oauth2:TOKEN@gitlab.com/...`. Le token est masqué dans les logs serveur **et dans les messages d'erreur renvoyés à l'interface** (voir [Expurgation des identifiants](#expurgation-des-identifiants)).
 
 ---
 
@@ -256,6 +262,30 @@ Une fois configuré, vous pouvez charger directement une configuration cible en 
 - `http://localhost:3000/?config=app-k8s`
 
 Le basculement dans l'interface met à jour l'URL dynamiquement sans rechargement de page, préservant une expérience Single Page Application (SPA).
+
+**L'URL décrit en permanence l'endroit exact où vous vous trouvez** : elle est donc partageable
+telle quelle (copie depuis la barre d'adresse, ou bouton **Partager** de la barre de projet).
+L'ouverture d'un lien reçu rejoue la même position.
+
+| Paramètre | Rôle | Exemple |
+|---|---|---|
+| `config` | Identifiant du schéma chargé (hors projet Git). | `?config=app-infra` |
+| `mode` | Mode de saisie : `graph` (visuel) ou `form` (formulaire). | `&mode=graph` |
+| `tab` | Index du document actif en multi-documents YAML. | `&tab=1` |
+| `node` | Chemin de données du conteneur ouvert en mode visuel. | `&node=servers[0].disks` |
+| `provider` | Identifiant de la forge déclarée dans `GIT_PROVIDERS_JSON`. | `&provider=gitlab-interne` |
+| `project` | Identifiant du dépôt chez cette forge. | `&project=infra/socle-k8s` |
+| `branch` | Branche source depuis laquelle le projet a été ouvert. | `&branch=main` |
+
+> Un lien ne contient **aucun secret** : ni jeton, ni mot de passe, ni URL de dépôt privé.
+> Le destinataire s'authentifie avec ses propres accès à la forge.
+
+Quelques comportements utiles :
+- Un `node` qui n'existe plus (élément supprimé depuis l'envoi du lien) ouvre simplement la racine
+  du graphe, sans erreur.
+- Tant qu'un projet Git est ouvert, les boutons **Précédent / Suivant** du navigateur ne rejouent
+  que la vue (mode, onglet, objet) : ils ne rechargent jamais le schéma, pour ne pas perdre des
+  saisies non publiées.
 
 ---
 
@@ -325,6 +355,28 @@ récursive (sous-groupes puis projets), une racine `project` ajoute directement 
 5. Éditer normalement. La barre de projet affiche `source → formatter` et le fichier généré.
 6. **Modifications** affiche le diff exact qui sera poussé ; **Pousser les changements** commite,
    pousse sur la branche de travail et propose le lien de création de merge request.
+7. **Partager** copie un lien qui rouvre le projet **à l'endroit exact où vous êtes** : même mode
+   de saisie, même onglet, même objet ouvert dans le mode visuel.
+
+### Partager un lien vers un projet
+
+Le bouton **Partager** de la barre de projet copie l'URL courante, par exemple :
+
+```
+https://formatter.example.com/?provider=gitlab-interne&project=infra%2Fsocle-k8s&branch=main&mode=graph&node=servers%5B0%5D
+```
+
+À l'ouverture de ce lien :
+
+1. La forge du lien est sélectionnée automatiquement.
+2. Si la session Git est encore valide, le projet est cloné et chargé sans intervention ; sinon la
+   fenêtre de connexion s'affiche et l'ouverture reprend juste après l'authentification.
+3. Le formulaire est peuplé avec les valeurs du projet, puis la vue partagée est rejouée
+   (mode visuel ou formulaire, onglet, objet ouvert).
+
+Si le lien ne peut pas être honoré — forge inconnue du serveur, couche projets désactivée, projet
+inaccessible, connexion abandonnée — l'application bascule sur son chargement habituel et affiche
+la raison dans la bannière d'avertissements.
 
 ### Le fichier `.formatter.yml`
 
@@ -367,6 +419,44 @@ Le transport est du Server-Sent Events natif — aucune bibliothèque tierce n'e
 Un verrou abandonné (onglet fermé brutalement, machine en veille) est libéré automatiquement
 au bout de `FORMATTER_LOCK_TTL_MS`.
 
+**État de la connexion.** Le flux SSE se reconnecte tout seul ; une micro-coupure réparée en
+quelques secondes (recyclage d'un proxy, onglet remis au premier plan) passe donc sous silence.
+Un message d'alerte n'apparaît que si la reconnexion tarde plus de 6 secondes, et il est **levé
+dès le retour du flux** par un « Connexion temps réel rétablie » qui s'efface seul. Si le
+navigateur renonce (session expirée, réponse non-SSE), le message invite explicitement à
+recharger la page : personne ne reconnectera.
+
+**Les deux modes de saisie partagent les mêmes verrous.** La clé d'un verrou est le chemin de
+données complet du champ (`volumes.disk1.size`), produit par la même fonction en mode formulaire,
+sur les cartes du mode graphique et dans le tiroir d'édition d'un nœud. Un champ pris en mode
+graphique apparaît donc verrouillé pour quelqu'un qui édite le même projet en mode formulaire, et
+inversement. Les valeurs diffusées sont appliquées dans les deux vues.
+
+#### Brouillon partagé (structure)
+
+Un verrou porte sur un champ : il ne sait pas dire « un élément a été ajouté ». Le **document de
+valeurs complet** est donc lui aussi partagé, versionné par le salon :
+
+- toute modification de structure — nœud ou entrée ajouté, supprimé, renommé, dupliqué, élément de
+  tableau ajouté ou retiré — est publiée et **reconstruit la vue des autres participants**, dans les
+  deux modes indifféremment (une entrée ajoutée en mode formulaire apparaît comme un nœud chez qui
+  travaille en mode graphique) ;
+- un document qui ne change que des **valeurs** ne reconstruit rien chez les autres : les valeurs
+  passent déjà champ par champ, à la sortie du champ ;
+- ce que vous êtes en train de saisir n'est jamais écrasé : les champs que vous détenez sont
+  réappliqués après reconstruction, curseur compris, et le nœud ouvert comme le fil d'Ariane du mode
+  graphique sont rétablis par leur chemin ;
+- un **arrivant reprend le brouillon en cours** au lieu de repartir du contenu de la branche ;
+- le brouillon survit `FORMATTER_DRAFT_TTL_MS` (30 min par défaut) au départ du dernier participant :
+  recharger sa page ne perd pas un travail non publié. Il vit en mémoire, rien n'est écrit sur le
+  disque du serveur.
+
+> **Limites assumées :** la position des nœuds sur le canvas est propre à chaque poste et n'est pas
+> partagée (une reconstruction réorganise le canvas). En cas de changements de structure simultanés,
+> le dernier publié gagne — les verrous de champ ne couvrent pas la structure. Enfin, les valeurs
+> saisies dans le tiroir d'un nœud sont diffusées à la sortie de chaque champ, avant même le clic sur
+> « Appliquer ».
+
 > **Contrainte de déploiement :** la présence et les verrous sont conservés **en mémoire**.
 > Avec `replicaCount > 1`, il faut des sessions persistantes (sticky sessions) pour que les
 > utilisateurs d'un même projet atterrissent sur la même instance. `replicaCount: 1` (défaut) convient.
@@ -383,8 +473,31 @@ au bout de `FORMATTER_LOCK_TTL_MS`.
 - Les commandes Git sont exécutées via `execFile` (pas de shell), ce qui neutralise toute
   injection par un nom de branche ou de fichier.
 - Les messages d'erreur Git sont expurgés de tout élément ressemblant à un identifiant avant
-  d'atteindre les logs ou l'interface.
+  d'atteindre les logs ou l'interface (voir [Expurgation des identifiants](#expurgation-des-identifiants)).
 - Une réponse `401` de la forge invalide la session et rouvre la fenêtre de connexion.
+
+### Expurgation des identifiants
+
+Node recopie **la ligne de commande complète** dans le message d'erreur d'une commande échouée
+(`execSync` / `execFileSync`). Une commande construite avec une URL authentifiée
+(`https://oauth2:TOKEN@host`) ou un en-tête `Authorization` exposerait donc le secret dans les logs
+serveur **et dans la réponse JSON affichée par l'interface** (« Erreur de Pull : … »).
+
+Le module `lib/git-secrets.js` centralise le nettoyage et est appliqué à tous les chemins Git
+(couche projets, `/api/config`, `/api/form`, `/api/branches`, `/api/sync/pull`, `/api/sync/commit`) :
+
+- `redactSecrets(message, secrets)` retire les secrets exacts fournis à la commande, les
+  identifiants présents dans une URL (`https://…@host` → `https://***@host`), les en-têtes
+  `Authorization: Basic|Bearer …` et les formats de jetons connus (`glpat-*`, `ghp_*`,
+  `github_pat_*`) ;
+- `redactGitError(error, secrets)` assainit `message`, `stack`, `cmd`, `stdout` et `stderr` d'une
+  erreur de commande Git avant toute propagation ;
+- `maskGitUrl(url)` masque les identifiants d'une URL destinée aux logs ou à un libellé affiché
+  (le champ `source` renvoyé par `/api/config` est masqué à ce titre).
+
+> **Règle à respecter pour toute évolution :** un message issu d'une commande Git ne doit jamais
+> être journalisé ni renvoyé au client sans passer par ces fonctions. Côté serveur, les commandes
+> Git de `server.js` passent par le wrapper `gitExec()` qui applique `redactGitError()`.
 
 ### Points d'entrée API ajoutés
 
@@ -401,8 +514,9 @@ au bout de `FORMATTER_LOCK_TTL_MS`.
 | `POST` | `/api/git/setup` | Crée et commite `.formatter.yml` |
 | `POST` | `/api/git/diff` | Aperçu des modifications, sans commit |
 | `POST` | `/api/git/push` | Commit + push sur la branche de travail |
-| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, publications |
+| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, brouillon partagé, publications |
 | `POST` | `/api/rt/lock` · `/api/rt/unlock` | Verrouillage et libération d'un champ |
+| `POST` | `/api/rt/document` | Publication du brouillon partagé (document complet, structure incluse) |
 
 > **Limite connue :** pour un schéma multi-documents (onglets YAML), la publication porte sur
 > l'onglet actif, comme la synchronisation Git historique.
@@ -1067,6 +1181,7 @@ helm install my-form ./helm \
 | `app.gitProviders.workBranch` | Branche de travail recevant les éditions | `formatter` |
 | `app.gitProviders.manifestPath` | Nom du fichier de configuration projet | `.formatter.yml` |
 | `app.gitProviders.lockTtlMs` | Expiration d'un verrou de champ abandonné (ms) | `120000` |
+| `app.gitProviders.draftTtlMs` | Conservation d'un brouillon partagé après le départ du dernier participant (ms) | `1800000` |
 | `app.gitProviders.gitTimeoutMs` | Délai maximal d'une commande Git (ms) | `120000` |
 | `app.gitProviders.httpTimeoutMs` | Délai maximal des appels à l'API de la forge (ms) | `30000` |
 | `extraEnv` | Variables d'environnement supplémentaires (format env K8s) | `[]` |

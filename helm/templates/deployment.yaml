@@ -108,8 +108,11 @@ spec:
                 secretKeyRef:
                   name: {{ include "formatter.sessionSecretName" . }}
                   key: {{ include "formatter.sessionSecretKey" . }}
+            {{- /* int64 avant quote : Helm porte les nombres en float64 et une
+                   valeur ≥ 1e6 sortirait en notation scientifique
+                   ("1.8e+06"), que parseInt côté application lit comme 1. */}}
             - name: SESSION_TTL_HOURS
-              value: {{ $gp.session.ttlHours | default 8 | quote }}
+              value: {{ $gp.session.ttlHours | default 8 | int64 | quote }}
             - name: COOKIE_SECURE
               value: {{ $gp.session.cookieSecure | default "auto" | quote }}
             - name: FORMATTER_WORK_BRANCH
@@ -117,11 +120,13 @@ spec:
             - name: FORMATTER_MANIFEST_PATH
               value: {{ $gp.manifestPath | default ".formatter.yml" | quote }}
             - name: FORMATTER_LOCK_TTL_MS
-              value: {{ $gp.lockTtlMs | default 120000 | quote }}
+              value: {{ $gp.lockTtlMs | default 120000 | int64 | quote }}
+            - name: FORMATTER_DRAFT_TTL_MS
+              value: {{ $gp.draftTtlMs | default 1800000 | int64 | quote }}
             - name: GIT_TIMEOUT_MS
-              value: {{ $gp.gitTimeoutMs | default 120000 | quote }}
+              value: {{ $gp.gitTimeoutMs | default 120000 | int64 | quote }}
             - name: HTTP_CLIENT_TIMEOUT_MS
-              value: {{ $gp.httpTimeoutMs | default 30000 | quote }}
+              value: {{ $gp.httpTimeoutMs | default 30000 | int64 | quote }}
             {{- end }}
 
             {{- with .Values.extraEnv }}

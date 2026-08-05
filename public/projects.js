@@ -27,6 +27,10 @@
     availableConfigs: []
   };
 
+  // Projet demandé par un lien partagé, en attente d'ouverture (le plus
+  // souvent parce que le destinataire doit d'abord se connecter à la forge).
+  let pendingDeepLink = null;
+
   const $ = id => document.getElementById(id);
 
   /* ================================================================ *
@@ -90,6 +94,12 @@
       .forEach(id => { const element = $(id); if (element) element.style.display = 'none'; });
     const overlay = $('projects-overlay');
     if (overlay) overlay.style.display = 'none';
+
+    // L'utilisateur referme la connexion sans ouvrir le projet du lien reçu :
+    // l'application ne doit pas rester en attente.
+    if (pendingDeepLink) {
+      abandonDeepLink('Lien partagé : projet non ouvert. Reconnectez-vous puis rechargez la page pour le retrouver.');
+    }
   }
 
   /* ================================================================ *
@@ -195,7 +205,10 @@
 
       renderUserChip();
       toggleModal('git-login-modal', false);
-      openDrawer();
+
+      // Connexion déclenchée par un lien partagé : on va droit au projet.
+      if (pendingDeepLink) openDeepLink();
+      else openDrawer();
     } catch (error) {
       showStatus('git-login-status', error.message, 'danger');
     } finally {
@@ -517,7 +530,13 @@
    * Chargement du projet dans le formulaire
    * ================================================================ */
 
-  async function applyOpenedProject(result) {
+  /**
+   * @param {object} result Réponse de /api/git/open.
+   * @param {{restoreView?: boolean}} options `restoreView` rejoue la vue
+   *        demandée par le lien partagé (mode, onglet, objet ouvert) une fois
+   *        le formulaire peuplé.
+   */
+  async function applyOpenedProject(result, options = {}) {
     state.project = result.project;
     state.sourceBranch = result.sourceBranch;
     state.workBranch = result.workBranch;
@@ -554,6 +573,18 @@
     updateLiveOutput();
     if (typeof refreshGraphIfActive === 'function') refreshGraphIfActive();
 
+    if (window.AppUrlState) {
+      AppUrlState.setProjectLink({
+        providerId: state.providerId,
+        projectId: state.project.id,
+        branch: state.sourceBranch
+      });
+      if (options.restoreView) AppUrlState.applyView(AppUrlState.initial);
+      else AppUrlState.syncView();
+    }
+
+    if (typeof completeDeepLinkBoot === 'function') completeDeepLinkBoot(true);
+
     connectRealtime();
 
     const origin = result.values
@@ -576,12 +607,61 @@
     }
   }
 
+  // L'alerte de coupure doit disparaître dès le retour du flux : elle est
+  // effacée par son propre suivi, pour ne pas emporter au passage un message
+  // utile (publication d'un collègue, brouillon restauré) affiché entre-temps.
+  let realtimeNoticeShown = false;
+
+  function onRealtimeStatus(status) {
+    if (status === 'reconnecting') {
+      realtimeNoticeShown = true;
+      setProjectStatus('Connexion temps réel interrompue, reconnexion…', 'warning');
+      return;
+    }
+
+    if (status === 'disconnected') {
+      realtimeNoticeShown = true;
+      setProjectStatus('Connexion temps réel perdue — rechargez la page pour reprendre la collaboration.', 'danger');
+      return;
+    }
+
+    if (status === 'reconnected' && realtimeNoticeShown) {
+      realtimeNoticeShown = false;
+      setProjectStatus('Connexion temps réel rétablie.', 'success');
+      setTimeout(() => {
+        const element = $('project-bar-status');
+        // Effacé seulement si personne n'a écrit autre chose depuis.
+        if (element && element.textContent === 'Connexion temps réel rétablie.') {
+          hideStatus('project-bar-status');
+        }
+      }, 4000);
+    }
+  }
+
   function connectRealtime() {
     if (!window.FormatterRealtime) return;
+    realtimeNoticeShown = false;
     FormatterRealtime.connect({
       provider: state.providerId,
       project: state.project.id,
       workBranch: state.workBranch,
+
+      // Brouillon partagé : le document complet circule pour que les
+      // changements de structure (élément ajouté, supprimé, renommé) arrivent
+      // aux autres participants, dans les deux modes de saisie.
+      collectDocument: () => (typeof collectCurrentValues === 'function' ? collectCurrentValues() : null),
+      documentScope: () => (typeof currentDocumentScope === 'function' ? currentDocumentScope() : 'main'),
+      applyDocument: values => {
+        if (typeof applyRemoteValues === 'function') applyRemoteValues(values);
+      },
+      onDocument: data => {
+        if (data.restored) {
+          setProjectStatus('Brouillon partagé restauré — ces modifications ne sont pas encore publiées.', 'info');
+          return;
+        }
+        setProjectStatus(`${escapeHtml(data.name || data.username)} a modifié la structure.`, 'info', true);
+      },
+
       onPushed: data => {
         setProjectStatus(
           `${escapeHtml(data.name)} vient de publier ${data.commit ? `(${escapeHtml(data.commit)})` : ''}.`,
@@ -589,10 +669,74 @@
           true
         );
       },
-      onStatus: status => {
-        if (status === 'reconnecting') setProjectStatus('Connexion temps réel interrompue, reconnexion…', 'warning');
-      }
+      onStatus: onRealtimeStatus
     });
+  }
+
+  /* ================================================================ *
+   * Liens partagés
+   * ================================================================ */
+
+  // Le lien ne peut plus être honoré : l'application reprend son démarrage
+  // normal (schéma par défaut ou paramètre `config`).
+  function abandonDeepLink(message) {
+    pendingDeepLink = null;
+    if (typeof completeDeepLinkBoot !== 'function') return;
+
+    Promise.resolve(completeDeepLinkBoot(false)).then(() => {
+      if (message && typeof displayWarnings === 'function') displayWarnings([message]);
+    });
+  }
+
+  async function openDeepLink() {
+    const link = pendingDeepLink;
+    if (!link) return;
+    pendingDeepLink = null;
+
+    try {
+      const result = await api('/api/git/open', {
+        method: 'POST',
+        body: {
+          provider: link.providerId,
+          project: link.projectId,
+          sourceBranch: link.branch || undefined
+        }
+      });
+
+      if (result.needsSetup) {
+        // Le projet partagé n'est pas initialisé : l'assistant reprend la main.
+        if (typeof completeDeepLinkBoot === 'function') completeDeepLinkBoot(false);
+        openSetupWizard(result);
+        return;
+      }
+
+      await applyOpenedProject(result, { restoreView: true });
+    } catch (error) {
+      if (error.code === 'AUTH_REQUIRED') {
+        // La session a expiré entre-temps : on garde le lien sous le coude.
+        pendingDeepLink = link;
+        state.user = null;
+        renderUserChip();
+        openLoginModal();
+        showStatus('git-login-status', 'Connectez-vous pour ouvrir le projet partagé.', 'info');
+        return;
+      }
+      abandonDeepLink(`Lien partagé : ouverture du projet impossible — ${error.message}`);
+    }
+  }
+
+  async function copyShareLink() {
+    if (!state.project || !window.AppUrlState) return;
+
+    try {
+      await AppUrlState.copy(AppUrlState.shareUrl());
+      setProjectStatus(
+        'Lien copié — il rouvre ce projet à l’endroit exact où vous êtes.',
+        'success'
+      );
+    } catch (error) {
+      setProjectStatus(`Copie impossible : ${error.message}`, 'danger');
+    }
   }
 
   /* ================================================================ *
@@ -711,6 +855,8 @@
     state.sourceBranch = null;
     state.workBranch = null;
 
+    if (window.AppUrlState) AppUrlState.setProjectLink(null);
+
     const bar = $('project-bar');
     if (bar) bar.style.display = 'none';
     const status = $('project-bar-status');
@@ -741,11 +887,15 @@
    * ================================================================ */
 
   async function init() {
+    const deepLink = window.AppUrlState ? AppUrlState.projectLink(AppUrlState.initial) : null;
+
     let config;
     try {
       config = await api('/api/git/providers');
     } catch (e) {
-      return; // Couche projet indisponible : l'application reste utilisable telle quelle.
+      // Couche projet indisponible : l'application reste utilisable telle quelle.
+      if (deepLink) abandonDeepLink('Lien partagé : la couche projets Git est indisponible sur ce serveur.');
+      return;
     }
 
     state.providers = config.providers || [];
@@ -753,7 +903,9 @@
     state.defaultWorkBranch = config.workBranch || state.defaultWorkBranch;
 
     if (state.providers.length === 0) {
-      return; // Aucune forge déclarée par l'administrateur : bouton laissé masqué.
+      // Aucune forge déclarée par l'administrateur : bouton laissé masqué.
+      if (deepLink) abandonDeepLink('Lien partagé : aucune forge Git n’est déclarée sur ce serveur.');
+      return;
     }
 
     const button = $('btn-projects');
@@ -772,6 +924,18 @@
     });
     providerSelect.style.display = state.providers.length > 1 ? '' : 'none';
     state.providerId = state.providers[0].id;
+
+    // Un lien partagé désigne sa forge : elle doit être active avant la
+    // vérification de session, qui est liée à une forge donnée.
+    if (deepLink) {
+      if (state.providers.some(provider => provider.id === deepLink.providerId)) {
+        state.providerId = deepLink.providerId;
+        providerSelect.value = deepLink.providerId;
+        pendingDeepLink = deepLink;
+      } else {
+        abandonDeepLink(`Lien partagé : la forge « ${deepLink.providerId} » n’est pas déclarée sur ce serveur.`);
+      }
+    }
 
     providerSelect.addEventListener('change', () => {
       state.providerId = providerSelect.value;
@@ -797,6 +961,15 @@
     }
 
     bindEvents();
+
+    if (pendingDeepLink) {
+      if (state.user) {
+        openDeepLink();
+      } else {
+        openLoginModal();
+        showStatus('git-login-status', 'Connectez-vous pour ouvrir le projet partagé.', 'info');
+      }
+    }
   }
 
   function bindEvents() {
@@ -808,7 +981,12 @@
     $('tab-login-token').addEventListener('click', () => switchLoginTab('token'));
     $('tab-login-password').addEventListener('click', () => switchLoginTab('password'));
     $('btn-git-login').addEventListener('click', submitLogin);
-    $('btn-close-git-login').addEventListener('click', () => toggleModal('git-login-modal', false));
+    $('btn-close-git-login').addEventListener('click', () => {
+      toggleModal('git-login-modal', false);
+      if (pendingDeepLink) {
+        abandonDeepLink('Lien partagé : projet non ouvert. Reconnectez-vous puis rechargez la page pour le retrouver.');
+      }
+    });
     ['login-token', 'login-password'].forEach(id => {
       $(id).addEventListener('keydown', event => { if (event.key === 'Enter') submitLogin(); });
     });
@@ -819,6 +997,9 @@
     $('btn-close-project-setup').addEventListener('click', () => toggleModal('project-setup-modal', false));
     $('setup-config').addEventListener('change', updateSetupRefVisibility);
     $('btn-project-setup-confirm').addEventListener('click', confirmSetup);
+
+    const shareButton = $('btn-project-share');
+    if (shareButton) shareButton.addEventListener('click', copyShareLink);
 
     $('btn-project-diff').addEventListener('click', openPushModal);
     $('btn-project-push').addEventListener('click', openPushModal);
@@ -833,6 +1014,13 @@
       if (event.key === 'Escape' && isAnyLayerOpen()) closeAllLayers();
     });
   }
+
+  // app.js interroge cet état avant de rejouer l'historique : un projet ouvert
+  // ne doit pas être écrasé par un rechargement de schéma.
+  window.FormatterProjects = {
+    isOpen: () => !!state.project,
+    shareLink: copyShareLink
+  };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

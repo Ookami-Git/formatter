@@ -5,8 +5,32 @@ let isMultiDoc = false;
 let activeTabIndex = 0;
 let tabDataCache = []; // Cache for form state per tab
 let currentConfigMeta = null;
+let activeConfigId = '';
 const collapsedPaths = new Set();
 let hasUnsavedChanges = false;
+
+// Un lien partagé pointant vers un projet Git est honoré par projects.js : le
+// schéma vient alors de .formatter.yml, pas du paramètre `config`. On diffère
+// le chargement par défaut pour ne pas afficher puis remplacer un formulaire.
+let deepLinkBootPending = false;
+let deepLinkBootTimer = null;
+
+/**
+ * Rend la main au chargement standard.
+ * @param {boolean} handled La couche projets a-t-elle ouvert le projet ?
+ */
+function completeDeepLinkBoot(handled) {
+  if (!deepLinkBootPending) return Promise.resolve(false);
+  deepLinkBootPending = false;
+  clearTimeout(deepLinkBootTimer);
+
+  if (handled) return Promise.resolve(true);
+
+  return loadConfig(false).then(() => {
+    if (window.AppUrlState) AppUrlState.applyView(AppUrlState.initial);
+    return false;
+  });
+}
 
 function markConfigDirty() {
   hasUnsavedChanges = true;
@@ -73,7 +97,20 @@ const formatButtons = [elFormatYaml, elFormatJson, elFormatHcl];
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', () => {
-  loadConfig(false);
+  const bootState = window.AppUrlState ? AppUrlState.initial : {};
+
+  if (bootState.provider && bootState.project) {
+    deepLinkBootPending = true;
+    showProjectBootPlaceholder();
+    // Garde-fou : couche projets absente, session expirée sans retour, réseau
+    // muet… l'application ne doit pas rester bloquée sur ce message.
+    deepLinkBootTimer = setTimeout(() => completeDeepLinkBoot(false), 20000);
+  } else {
+    loadConfig(false).then(() => {
+      if (window.AppUrlState) AppUrlState.applyView(AppUrlState.initial);
+    });
+  }
+
   loadApplicationVersion();
   initGitSyncUI();
 
@@ -127,10 +164,9 @@ document.addEventListener('DOMContentLoaded', () => {
     elSelectConfig.addEventListener('change', () => {
       const selectedConfigId = elSelectConfig.value;
       if (selectedConfigId) {
-        const urlParams = new URLSearchParams(window.location.search);
-        urlParams.set('config', selectedConfigId);
-        const newUrl = `${window.location.pathname}?${urlParams.toString()}`;
-        window.history.pushState({ path: newUrl }, '', newUrl);
+        if (window.AppUrlState) {
+          AppUrlState.write({ config: selectedConfigId, node: null }, { push: true });
+        }
 
         branchesLoaded = false;
         urlOptionsCache.clear();
@@ -141,9 +177,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Handle back/forward navigation
   window.addEventListener('popstate', () => {
-    branchesLoaded = false;
-    urlOptionsCache.clear();
-    loadConfig(false);
+    const target = window.AppUrlState ? AppUrlState.read() : {};
+    const projectOpen = !!(window.FormatterProjects && FormatterProjects.isOpen());
+
+    // Un projet ouvert impose son schéma et porte des saisies non publiées :
+    // l'historique ne rejoue que la vue, jamais un rechargement destructeur.
+    const configChanged = !projectOpen && (target.config || '') !== (activeConfigId || '');
+
+    if (configChanged) {
+      branchesLoaded = false;
+      urlOptionsCache.clear();
+      loadConfig(false).then(() => {
+        if (window.AppUrlState) AppUrlState.applyView(target);
+      });
+      return;
+    }
+
+    if (window.AppUrlState) AppUrlState.applyView(target);
   });
 
 
@@ -216,6 +266,20 @@ function updateUIForSuccess() {
       if (mainView) mainView.style.display = '';
     }
   }
+}
+
+// Lien partagé vers un projet : on annonce l'attente plutôt que d'afficher un
+// formulaire vide que la couche projets remplacera aussitôt.
+function showProjectBootPlaceholder() {
+  if (elFormFieldsContainer) {
+    elFormFieldsContainer.innerHTML = `
+      <div class="loading-spinner-container">
+        <div class="spinner"></div>
+        <p>Ouverture du projet partagé…</p>
+      </div>
+    `;
+  }
+  setStatus('Ouverture du projet partagé…', 'orange');
 }
 
 function displayWarnings(warnings) {
@@ -311,6 +375,7 @@ async function loadConfig(forceRefresh = false, override = null) {
     }
 
     isMultiDoc = !!result.isMultiDoc;
+    activeConfigId = result.configId || '';
     currentConfigMeta = {
       source: result.source,
       sourceType: result.sourceType
@@ -368,6 +433,10 @@ async function loadConfig(forceRefresh = false, override = null) {
     setStatus('Prêt', 'green');
     updateUIForSuccess();
     displayWarnings(result.warnings);
+
+    // La barre d'adresse décrit en permanence la position courante : elle est
+    // partageable telle quelle, sans passer par le bouton dédié.
+    if (window.AppUrlState) AppUrlState.syncView();
   } catch (error) {
     console.error('Error loading schema:', error);
     setStatus('Erreur de chargement', 'orange');
@@ -415,6 +484,10 @@ function switchTab(newIndex) {
 
   updateLiveOutput();
   refreshGraphIfActive();
+
+  // Le graphe repart de la racine : le conteneur mémorisé dans l'URL
+  // appartenait au document précédent.
+  if (window.AppUrlState) AppUrlState.syncView();
 }
 
 function pathBasename(pathStr) {
@@ -513,12 +586,24 @@ function renderForm(fields, cache = null) {
     input.addEventListener('input', updateLiveOutput);
     input.addEventListener('change', updateLiveOutput);
   });
+
+  // Le formulaire vient d'être reconstruit : réafficher les verrous en cours.
+  window.FormatterRealtime?.refreshLocks();
+}
+
+// Chemin de données complet d'un champ. Sert d'attribut name en mode
+// formulaire et de clé de verrou pour la collaboration temps réel : le mode
+// graphique doit produire exactement la même clé (cf. buildGlobalFieldsHTML
+// dans graph-engine.js), sinon un champ verrouillé d'un côté reste éditable
+// de l'autre.
+function fieldLockKey(parentPath, fieldName) {
+  const basePath = parentPath ? `${parentPath}.${fieldName}` : fieldName;
+  return isMultiDoc ? `tab${activeTabIndex}.${basePath}` : basePath;
 }
 
 // Create individual form control wrapper based on field configuration
 function createFieldElement(field, parentPath = '', cachedVal = undefined) {
-  const baseFieldPath = parentPath ? `${parentPath}.${field.name}` : field.name;
-  const fieldPath = isMultiDoc ? `tab${activeTabIndex}.${baseFieldPath}` : baseFieldPath;
+  const fieldPath = fieldLockKey(parentPath, field.name);
 
   const formGroup = document.createElement('div');
   formGroup.className = 'form-group';
@@ -1946,6 +2031,53 @@ function updateLiveOutput() {
 
   // Highlight syntax using Prism
   Prism.highlightElement(elCodeOutput);
+
+  // Le mode graphique publie par l'événement « graph-data-changed ».
+  window.FormatterRealtime?.publishDocument();
+}
+
+/**
+ * Document de valeurs courant, quelle que soit la vue active.
+ *
+ * C'est l'unité d'échange du brouillon partagé : les verrous de champ ne savent
+ * pas exprimer un élément ajouté, supprimé ou renommé, alors que le document
+ * complet porte la structure comme les valeurs.
+ */
+function collectCurrentValues() {
+  if (typeof currentMode !== 'undefined' && currentMode === 'graph'
+      && typeof graphEngine !== 'undefined' && graphEngine) {
+    return graphEngine.toFormData(true);
+  }
+  return extractFormData(true);
+}
+
+// Portée du brouillon : un schéma YAML multi-documents en a un par onglet, pour
+// que deux personnes sur des onglets différents ne s'écrasent pas.
+function currentDocumentScope() {
+  return isMultiDoc ? `tab${activeTabIndex}` : 'main';
+}
+
+/**
+ * Applique un document reçu d'un autre participant.
+ *
+ * Le formulaire est reconstruit même lorsqu'il est masqué par le mode
+ * graphique : il reste la référence des valeurs au prochain changement de mode.
+ */
+function applyRemoteValues(values) {
+  if (!appSchema || !values || typeof values !== 'object') return;
+  const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
+  if (!activeSchema || !activeSchema.fields) return;
+
+  if (isMultiDoc) tabDataCache[activeTabIndex] = values;
+  renderForm(activeSchema.fields, values);
+
+  if (typeof currentMode !== 'undefined' && currentMode === 'graph'
+      && typeof graphEngine !== 'undefined' && graphEngine) {
+    graphEngine.reloadFromData(values, activeSchema);
+    if (typeof updateGraphOutput === 'function') updateGraphOutput();
+  } else {
+    updateLiveOutput();
+  }
 }
 
 function refreshGraphIfActive() {
