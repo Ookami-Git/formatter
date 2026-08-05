@@ -1,9 +1,13 @@
 /**
  * Couche de gestion de projets Git.
  *
- * Parcours utilisateur : se connecter à la forge → choisir un projet dans
- * l'arborescence → choisir la branche source → le formulaire se charge tout
- * seul depuis .formatter.yml → éditer → « Pousser les changements ».
+ * Parcours utilisateur : l'accueil affiche les projets de la forge → choisir un
+ * projet (ou le reprendre parmi les récents) → choisir la branche source → le
+ * formulaire se charge tout seul depuis .formatter.yml → éditer → « Pousser les
+ * changements ».
+ *
+ * Ce module possède le bloc « Projets Git » de l'écran d'accueil : c'est lui
+ * qui rend l'arborescence, la recherche et la liste de reprise.
  *
  * Tout l'état Git vit côté serveur ; ce module ne conserve que le contexte du
  * projet ouvert pour construire les appels API.
@@ -16,6 +20,10 @@
     manifestPath: '.formatter.yml',
     defaultWorkBranch: 'formatter',
 
+    // Forge dont l'arborescence est actuellement affichée, pour ne pas la
+    // recharger à chaque retour sur l'accueil.
+    treeProviderId: null,
+
     // Projet en cours d'ouverture (entre le clic et la validation de la branche)
     pending: null,
 
@@ -27,8 +35,11 @@
     availableConfigs: []
   };
 
-  // Projet demandé par un lien partagé, en attente d'ouverture (le plus
-  // souvent parce que le destinataire doit d'abord se connecter à la forge).
+  // La liste des forges est connue : l'accueil peut être rendu.
+  let ready = false;
+
+  // Projet demandé par un lien reçu, en attente d'ouverture (le plus souvent
+  // parce que le destinataire doit d'abord se connecter à la forge).
   let pendingDeepLink = null;
 
   const $ = id => document.getElementById(id);
@@ -81,24 +92,24 @@
     }
   }
 
+  const LAYERS = ['git-login-modal', 'project-open-modal', 'project-setup-modal', 'project-push-modal'];
+
   function isAnyLayerOpen() {
-    const layers = ['projects-drawer', 'git-login-modal', 'project-open-modal', 'project-setup-modal', 'project-push-modal'];
-    return layers.some(id => {
+    return LAYERS.some(id => {
       const element = $(id);
       return element && element.style.display !== 'none';
     });
   }
 
   function closeAllLayers() {
-    ['git-login-modal', 'project-open-modal', 'project-setup-modal', 'project-push-modal', 'projects-drawer']
-      .forEach(id => { const element = $(id); if (element) element.style.display = 'none'; });
+    LAYERS.forEach(id => { const element = $(id); if (element) element.style.display = 'none'; });
     const overlay = $('projects-overlay');
     if (overlay) overlay.style.display = 'none';
 
     // L'utilisateur referme la connexion sans ouvrir le projet du lien reçu :
     // l'application ne doit pas rester en attente.
     if (pendingDeepLink) {
-      abandonDeepLink('Lien partagé : projet non ouvert. Reconnectez-vous puis rechargez la page pour le retrouver.');
+      abandonDeepLink('Projet non ouvert : connectez-vous à la forge pour y accéder.');
     }
   }
 
@@ -206,9 +217,9 @@
       renderUserChip();
       toggleModal('git-login-modal', false);
 
-      // Connexion déclenchée par un lien partagé : on va droit au projet.
+      // Connexion déclenchée par un lien reçu : on va droit au projet.
       if (pendingDeepLink) openDeepLink();
-      else openDrawer();
+      else renderHomeGit();
     } catch (error) {
       showStatus('git-login-status', error.message, 'danger');
     } finally {
@@ -223,10 +234,12 @@
       // Peu importe : on nettoie l'état local dans tous les cas.
     }
     state.user = null;
-    closeProject();
-    renderUserChip();
+    state.treeProviderId = null;
     $('projects-tree').innerHTML = '';
-    openLoginModal();
+
+    // Se déconnecter revient à quitter son poste de travail : le projet ouvert
+    // est refermé et l'application retourne à son point de départ.
+    leaveProject();
   }
 
   function renderUserChip() {
@@ -533,8 +546,8 @@
   /**
    * @param {object} result Réponse de /api/git/open.
    * @param {{restoreView?: boolean}} options `restoreView` rejoue la vue
-   *        demandée par le lien partagé (mode, onglet, objet ouvert) une fois
-   *        le formulaire peuplé.
+   *        demandée par le lien reçu (mode, onglet, objet ouvert) une fois le
+   *        formulaire peuplé.
    */
   async function applyOpenedProject(result, options = {}) {
     state.project = result.project;
@@ -544,7 +557,9 @@
     state.availableConfigs = result.availableConfigs || [];
 
     closeAllLayers();
+    if (window.AppViews) AppViews.showEditor();
     renderProjectBar();
+    rememberProject();
 
     if (result.manifestErrors && result.manifestErrors.length > 0) {
       setProjectStatus(`⚠ ${result.manifestErrors.join(' ')}`, 'warning');
@@ -573,14 +588,10 @@
     updateLiveOutput();
     if (typeof refreshGraphIfActive === 'function') refreshGraphIfActive();
 
-    if (window.AppUrlState) {
-      AppUrlState.setProjectLink({
-        providerId: state.providerId,
-        projectId: state.project.id,
-        branch: state.sourceBranch
-      });
-      if (options.restoreView) AppUrlState.applyView(AppUrlState.initial);
-      else AppUrlState.syncView();
+    if (window.AppRouter) {
+      // L'adresse décrit désormais ce projet : /edit/<mode>/git/<forge>/<projet>/-/<branche>
+      AppRouter.syncView();
+      if (options.restoreView) AppRouter.applyView(AppRouter.initial);
     }
 
     if (typeof completeDeepLinkBoot === 'function') completeDeepLinkBoot(true);
@@ -674,18 +685,50 @@
   }
 
   /* ================================================================ *
-   * Liens partagés
+   * Ouverture directe (lien reçu, projet récent)
    * ================================================================ */
 
-  // Le lien ne peut plus être honoré : l'application reprend son démarrage
-  // normal (schéma par défaut ou paramètre `config`).
+  // Le lien ne peut plus être honoré : l'application retombe sur l'accueil,
+  // avec la raison affichée dans la bannière d'avertissements.
   function abandonDeepLink(message) {
     pendingDeepLink = null;
-    if (typeof completeDeepLinkBoot !== 'function') return;
 
-    Promise.resolve(completeDeepLinkBoot(false)).then(() => {
+    const boot = typeof completeDeepLinkBoot === 'function'
+      ? Promise.resolve(completeDeepLinkBoot(false))
+      : Promise.resolve(false);
+
+    // La raison est annoncée après le retour à l'accueil, qui efface les
+    // messages de la visite précédente.
+    boot.then(() => {
       if (message && typeof displayWarnings === 'function') displayWarnings([message]);
     });
+  }
+
+  /**
+   * Ouvre un projet dont la branche est déjà connue : lien reçu ou projet
+   * repris depuis l'accueil. Le choix de la branche est court-circuité.
+   *
+   * @param {{providerId: string, projectPath: string, branch?: string}} link
+   * @param {{restoreView?: boolean, onError?: function}} options
+   */
+  async function openProjectAt(link, options = {}) {
+    const result = await api('/api/git/open', {
+      method: 'POST',
+      body: {
+        provider: link.providerId,
+        project: link.projectPath,
+        sourceBranch: link.branch || undefined
+      }
+    });
+
+    if (result.needsSetup) {
+      // Le projet n'est pas initialisé : l'assistant reprend la main.
+      if (options.restoreView && typeof completeDeepLinkBoot === 'function') completeDeepLinkBoot(false);
+      openSetupWizard(result);
+      return;
+    }
+
+    await applyOpenedProject(result, { restoreView: !!options.restoreView });
   }
 
   async function openDeepLink() {
@@ -694,23 +737,7 @@
     pendingDeepLink = null;
 
     try {
-      const result = await api('/api/git/open', {
-        method: 'POST',
-        body: {
-          provider: link.providerId,
-          project: link.projectId,
-          sourceBranch: link.branch || undefined
-        }
-      });
-
-      if (result.needsSetup) {
-        // Le projet partagé n'est pas initialisé : l'assistant reprend la main.
-        if (typeof completeDeepLinkBoot === 'function') completeDeepLinkBoot(false);
-        openSetupWizard(result);
-        return;
-      }
-
-      await applyOpenedProject(result, { restoreView: true });
+      await openProjectAt(link, { restoreView: true });
     } catch (error) {
       if (error.code === 'AUTH_REQUIRED') {
         // La session a expiré entre-temps : on garde le lien sous le coude.
@@ -718,18 +745,18 @@
         state.user = null;
         renderUserChip();
         openLoginModal();
-        showStatus('git-login-status', 'Connectez-vous pour ouvrir le projet partagé.', 'info');
+        showStatus('git-login-status', 'Connectez-vous pour ouvrir ce projet.', 'info');
         return;
       }
-      abandonDeepLink(`Lien partagé : ouverture du projet impossible — ${error.message}`);
+      abandonDeepLink(`Ouverture du projet impossible — ${error.message}`);
     }
   }
 
   async function copyShareLink() {
-    if (!state.project || !window.AppUrlState) return;
+    if (!state.project || !window.AppRouter) return;
 
     try {
-      await AppUrlState.copy(AppUrlState.shareUrl());
+      await AppRouter.copy(AppRouter.shareUrl());
       setProjectStatus(
         'Lien copié — il rouvre ce projet à l’endroit exact où vous êtes.',
         'success'
@@ -745,6 +772,10 @@
 
   function renderProjectBar() {
     const bar = $('project-bar');
+    // Le schéma est imposé par .formatter.yml : le sélecteur de configuration
+    // n'a plus de sens tant que ce projet est ouvert.
+    document.body.classList.toggle('project-open', !!state.project);
+
     if (!state.project) {
       bar.style.display = 'none';
       return;
@@ -854,8 +885,7 @@
     state.manifest = null;
     state.sourceBranch = null;
     state.workBranch = null;
-
-    if (window.AppUrlState) AppUrlState.setProjectLink(null);
+    document.body.classList.remove('project-open');
 
     const bar = $('project-bar');
     if (bar) bar.style.display = 'none';
@@ -863,16 +893,180 @@
     if (status) status.style.display = 'none';
   }
 
+  // Quitter le projet ramène là d'où l'on vient : l'accueil.
+  function leaveProject() {
+    closeProject();
+    if (window.AppViews) AppViews.showHome();
+  }
+
   /* ================================================================ *
-   * Tiroir
+   * Projets récents
+   *
+   * Seuls des identifiants publics sont mémorisés — forge, chemin du projet,
+   * branche, libellé : exactement ce que porte déjà un lien partagé. Ni jeton,
+   * ni mot de passe, ni URL de dépôt ne sont écrits.
    * ================================================================ */
 
-  function openDrawer() {
-    if (!state.user) {
-      openLoginModal();
-      return;
+  const RECENTS_KEY = 'formatter.recentProjects';
+  const RECENTS_MAX = 8;
+
+  function readRecents() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(RECENTS_KEY) || '[]');
+      return Array.isArray(parsed)
+        ? parsed.filter(entry => entry && entry.providerId && entry.projectPath)
+        : [];
+    } catch (e) {
+      return [];
     }
-    toggleModal('projects-drawer', true);
+  }
+
+  function writeRecents(list) {
+    try {
+      localStorage.setItem(RECENTS_KEY, JSON.stringify(list.slice(0, RECENTS_MAX)));
+    } catch (e) {
+      // Stockage refusé (navigation privée, quota dépassé) : la reprise est
+      // perdue, l'accueil reste utilisable.
+    }
+  }
+
+  function rememberProject() {
+    if (!state.project || !state.project.path) return;
+
+    const entry = {
+      providerId: state.providerId,
+      projectPath: state.project.path,
+      label: state.project.label || state.project.name,
+      branch: state.sourceBranch || ''
+    };
+
+    const others = readRecents().filter(item =>
+      !(item.providerId === entry.providerId && item.projectPath === entry.projectPath));
+    writeRecents([entry, ...others]);
+  }
+
+  function forgetRecent(entry) {
+    writeRecents(readRecents().filter(item =>
+      !(item.providerId === entry.providerId && item.projectPath === entry.projectPath)));
+    renderRecents();
+  }
+
+  function renderRecents() {
+    const section = $('home-recents-section');
+    const container = $('home-recents');
+    if (!section || !container) return;
+
+    const recents = readRecents().filter(entry => entry.providerId === state.providerId);
+    section.style.display = recents.length > 0 ? '' : 'none';
+    container.innerHTML = '';
+
+    recents.forEach(entry => {
+      const card = document.createElement('div');
+      card.className = 'home-recent';
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.title = entry.branch
+        ? `Rouvrir ${entry.projectPath} depuis ${entry.branch}`
+        : `Rouvrir ${entry.projectPath}`;
+      card.innerHTML = `
+        <span class="home-recent-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+        </span>
+        <span class="home-recent-text">
+          <span class="home-recent-name">${escapeHtml(entry.label || entry.projectPath)}</span>
+          <span class="home-recent-meta">${escapeHtml(entry.projectPath)}${entry.branch ? ` · ${escapeHtml(entry.branch)}` : ''}</span>
+        </span>
+      `;
+
+      const open = () => reopenRecent(entry, card);
+      card.addEventListener('click', open);
+      card.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open();
+        }
+      });
+
+      const forget = document.createElement('button');
+      forget.type = 'button';
+      forget.className = 'home-recent-forget';
+      forget.title = 'Retirer de la liste';
+      forget.setAttribute('aria-label', `Retirer ${entry.label || entry.projectPath} de la liste`);
+      forget.textContent = '✕';
+      forget.addEventListener('click', event => {
+        event.stopPropagation();
+        forgetRecent(entry);
+      });
+
+      card.appendChild(forget);
+      container.appendChild(card);
+    });
+  }
+
+  async function reopenRecent(entry, card) {
+    hideStatus('home-status');
+    card.classList.add('is-busy');
+
+    try {
+      await openProjectAt(entry);
+    } catch (error) {
+      // Le projet a pu être renommé, supprimé, ou la branche disparaître : on
+      // le dit sur place plutôt que de laisser la carte muette.
+      handleApiError(error, 'home-status');
+    } finally {
+      card.classList.remove('is-busy');
+    }
+  }
+
+  /* ================================================================ *
+   * Bloc « Projets Git » de l'accueil
+   * ================================================================ */
+
+  // Rendu uniquement quand l'accueil est à l'écran : l'initialisation et
+  // l'affichage de l'accueil sont deux évènements indépendants, chacun
+  // rappelle cette fonction.
+  function renderHomeGit() {
+    const view = $('home-view');
+    if (!ready || !view || view.style.display === 'none') return;
+
+    const hasProviders = state.providers.length > 0;
+    const signedIn = hasProviders && !!state.user;
+
+    $('home-git-unavailable').style.display = hasProviders ? 'none' : 'block';
+    $('home-git-guest').style.display = hasProviders && !state.user ? 'block' : 'none';
+    $('home-git-signed').style.display = signedIn ? 'block' : 'none';
+
+    // Le choix de la forge n'a de sens qu'à partir de deux forges déclarées.
+    $('projects-provider').style.display = state.providers.length > 1 ? '' : 'none';
+
+    renderUserChip();
+    if (!hasProviders) return;
+
+    const provider = currentProvider();
+    if (provider) {
+      $('home-git-guest-text').textContent =
+        `Connectez-vous à ${provider.name} (${provider.baseUrl}) pour retrouver vos projets.`;
+    }
+
+    if (!signedIn) return;
+
+    renderRecents();
+    ensureTree();
+  }
+
+  // L'arborescence coûte plusieurs appels à la forge : elle n'est rechargée que
+  // si elle est vide ou si la forge a changé.
+  function ensureTree() {
+    const tree = $('projects-tree');
+    if (!tree) return;
+    if (state.treeProviderId === state.providerId && tree.children.length > 0) return;
+
+    state.treeProviderId = state.providerId;
+    const search = $('projects-search');
+    if (search) search.value = '';
     loadTree();
   }
 
@@ -887,14 +1081,28 @@
    * ================================================================ */
 
   async function init() {
-    const deepLink = window.AppUrlState ? AppUrlState.projectLink(AppUrlState.initial) : null;
+    bindEvents();
+    try {
+      await initProjectsLayer();
+    } finally {
+      ready = true;
+      renderHomeGit();
+    }
+  }
+
+  async function initProjectsLayer() {
+    const route = window.AppRouter ? AppRouter.initial : { name: 'home' };
+    const deepLink = (route.name === 'edit' && route.source === 'git')
+      ? { providerId: route.providerId, projectPath: route.projectPath, branch: route.branch }
+      : null;
 
     let config;
     try {
       config = await api('/api/git/providers');
     } catch (e) {
-      // Couche projet indisponible : l'application reste utilisable telle quelle.
-      if (deepLink) abandonDeepLink('Lien partagé : la couche projets Git est indisponible sur ce serveur.');
+      // Couche projet indisponible : l'accueil le dit et propose les départs
+      // sans projet déclaré.
+      if (deepLink) abandonDeepLink('La couche projets Git est indisponible sur ce serveur.');
       return;
     }
 
@@ -903,15 +1111,9 @@
     state.defaultWorkBranch = config.workBranch || state.defaultWorkBranch;
 
     if (state.providers.length === 0) {
-      // Aucune forge déclarée par l'administrateur : bouton laissé masqué.
-      if (deepLink) abandonDeepLink('Lien partagé : aucune forge Git n’est déclarée sur ce serveur.');
+      // Aucune forge déclarée par l'administrateur.
+      if (deepLink) abandonDeepLink('Aucune forge Git n’est déclarée sur ce serveur.');
       return;
-    }
-
-    const button = $('btn-projects');
-    if (button) {
-      button.style.display = '';
-      button.addEventListener('click', openDrawer);
     }
 
     const providerSelect = $('projects-provider');
@@ -922,10 +1124,9 @@
       option.textContent = provider.name;
       providerSelect.appendChild(option);
     });
-    providerSelect.style.display = state.providers.length > 1 ? '' : 'none';
     state.providerId = state.providers[0].id;
 
-    // Un lien partagé désigne sa forge : elle doit être active avant la
+    // Un lien de projet désigne sa forge : elle doit être active avant la
     // vérification de session, qui est liée à une forge donnée.
     if (deepLink) {
       if (state.providers.some(provider => provider.id === deepLink.providerId)) {
@@ -933,20 +1134,21 @@
         providerSelect.value = deepLink.providerId;
         pendingDeepLink = deepLink;
       } else {
-        abandonDeepLink(`Lien partagé : la forge « ${deepLink.providerId} » n’est pas déclarée sur ce serveur.`);
+        abandonDeepLink(`La forge « ${deepLink.providerId} » n’est pas déclarée sur ce serveur.`);
       }
     }
 
     providerSelect.addEventListener('change', () => {
       state.providerId = providerSelect.value;
-      closeProject();
-      // Une session est liée à une forge : changer de forge impose de se reconnecter.
-      if (state.user) loadTree();
-      else openLoginModal();
+      state.treeProviderId = null;
+      // Une session est liée à une forge : en changer impose de se reconnecter,
+      // et referme le projet en cours.
+      state.user = null;
+      leaveProject();
     });
 
     if (config.ephemeralSessionKey) {
-      $('projects-drawer-footer').textContent =
+      $('home-git-notice').textContent =
         'SESSION_SECRET non défini : votre connexion sera perdue au prochain redémarrage du serveur.';
     }
 
@@ -957,26 +1159,24 @@
         renderUserChip();
       }
     } catch (e) {
-      // Anonyme : la connexion sera demandée à l'ouverture du tiroir.
+      // Anonyme : la connexion est proposée sur l'accueil.
     }
-
-    bindEvents();
 
     if (pendingDeepLink) {
       if (state.user) {
         openDeepLink();
       } else {
         openLoginModal();
-        showStatus('git-login-status', 'Connectez-vous pour ouvrir le projet partagé.', 'info');
+        showStatus('git-login-status', 'Connectez-vous pour ouvrir ce projet.', 'info');
       }
     }
   }
 
   function bindEvents() {
-    $('btn-close-projects').addEventListener('click', () => toggleModal('projects-drawer', false));
     $('projects-overlay').addEventListener('click', closeAllLayers);
     $('projects-search').addEventListener('input', onSearchInput);
     $('btn-git-logout').addEventListener('click', logout);
+    $('btn-home-login').addEventListener('click', openLoginModal);
 
     $('tab-login-token').addEventListener('click', () => switchLoginTab('token'));
     $('tab-login-password').addEventListener('click', () => switchLoginTab('password'));
@@ -1007,18 +1207,55 @@
     $('btn-project-push-confirm').addEventListener('click', confirmPush);
 
     $('btn-project-close').addEventListener('click', () => {
-      if (confirm('Fermer le projet ? Les modifications non publiées seront perdues.')) closeProject();
+      if (confirm('Fermer le projet et revenir à l’accueil ? Les modifications non publiées seront perdues.')) {
+        leaveProject();
+      }
     });
 
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && isAnyLayerOpen()) closeAllLayers();
     });
+
+    // L'accueil peut être affiché avant la fin de l'initialisation, ou y revenir
+    // plus tard : son bloc Git se rend à chaque affichage.
+    window.addEventListener('app-home-shown', renderHomeGit);
   }
 
-  // app.js interroge cet état avant de rejouer l'historique : un projet ouvert
-  // ne doit pas être écrasé par un rechargement de schéma.
   window.FormatterProjects = {
+    // app.js interroge cet état avant de rejouer l'historique : un projet ouvert
+    // ne doit pas être écrasé par un rechargement de schéma.
     isOpen: () => !!state.project,
+
+    // Le routeur en tire l'adresse du projet ouvert.
+    context: () => (state.project ? {
+      providerId: state.providerId,
+      projectId: state.project.id,
+      projectPath: state.project.path,
+      sourceBranch: state.sourceBranch
+    } : null),
+
+    // Navigation vers un projet demandée par le routeur (précédent / suivant).
+    // Les échecs sont rendus sur l'accueil, d'où la navigation est partie.
+    openAt: async link => {
+      try {
+        await openProjectAt(link);
+        return true;
+      } catch (error) {
+        // Session expirée : le projet est rouvert juste après la connexion.
+        if (error.code === 'AUTH_REQUIRED') pendingDeepLink = link;
+        handleApiError(error, 'home-status');
+        return false;
+      }
+    },
+
+    // Le schéma imposé par .formatter.yml, pour un rechargement qui ne doit pas
+    // retomber sur le schéma par défaut.
+    schemaOverride: () => (state.manifest ? {
+      configId: state.manifest.config.id,
+      branch: state.manifest.config.ref || ''
+    } : null),
+
+    close: closeProject,
     shareLink: copyShareLink
   };
 

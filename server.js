@@ -390,6 +390,29 @@ app.get('/api/branches', async (req, res) => {
 });
 
 // Endpoint to load schema (GET)
+/**
+ * Liste des schémas déclarés, sans en charger aucun.
+ *
+ * L'écran d'accueil doit proposer les points de départ « hors Git » avant
+ * qu'un schéma ne soit chargé : `/api/config` ferait cloner un dépôt ou
+ * appeler une URL distante pour rien.
+ */
+app.get('/api/configs', (req, res) => {
+  try {
+    const configs = getConfigsList().map(config => ({
+      id: config.id,
+      name: config.name,
+      description: config.description || '',
+      sourceType: config.sourceType || 'local'
+    }));
+    res.json({ success: true, configs });
+  } catch (error) {
+    const safeMessage = redactSecrets(error.message);
+    console.error('Error listing configurations:', safeMessage);
+    res.status(500).json({ success: false, error: safeMessage });
+  }
+});
+
 app.get('/api/config', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Pragma', 'no-cache');

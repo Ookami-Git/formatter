@@ -21,54 +21,6 @@
   width: min(920px, calc(100vw - 32px));
 }
 
-/* ── Tiroir latéral d'arborescence ── */
-.projects-drawer {
-  position: fixed;
-  z-index: 102;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  width: min(420px, 92vw);
-  background: rgba(13, 18, 30, 0.98);
-  border-right: 1px solid var(--border-color);
-  box-shadow: 24px 0 64px rgba(0, 0, 0, 0.55);
-  display: flex;
-  flex-direction: column;
-  animation: drawerSlideIn var(--transition-normal) cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes drawerSlideIn {
-  from { transform: translateX(-24px); opacity: 0; }
-  to   { transform: translateX(0); opacity: 1; }
-}
-
-.projects-drawer-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.projects-drawer-title {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-
-.projects-drawer-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 18px 0;
-}
-
-.projects-drawer-toolbar select {
-  flex: 1;
-  height: 32px;
-  font-size: 0.8rem;
-}
-
 .projects-user {
   display: flex;
   align-items: center;
@@ -92,23 +44,7 @@
   text-decoration: underline;
 }
 
-.projects-drawer-search {
-  padding: 12px 18px;
-}
-
-.projects-drawer-footer {
-  padding: 10px 18px;
-  font-size: 0.72rem;
-  color: #fbbf24;
-  border-top: 1px solid var(--border-color);
-  min-height: 0;
-}
-
-.projects-drawer-footer:empty {
-  display: none;
-}
-
-/* ── Arborescence ── */
+/* ── Arborescence (rendue dans l'accueil) ── */
 .projects-tree {
   flex: 1;
   overflow-y: auto;
@@ -275,6 +211,13 @@
 
 @keyframes projectsSpin {
   to { transform: rotate(360deg); }
+}
+
+/* Un projet ouvert impose son schéma via .formatter.yml : le sélecteur de
+   configuration n'aurait aucun effet cohérent. */
+body.project-open #config-selector-container,
+body.project-open #branch-selector-container {
+  display: none !important;
 }
 
 /* ── Barre de contexte du projet ouvert ── */

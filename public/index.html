@@ -17,6 +17,8 @@
   <link rel="stylesheet" href="/graph-styles.css">
   <!-- Couche de gestion de projets Git -->
   <link rel="stylesheet" href="/projects.css">
+  <!-- Écran d'accueil : point de départ de l'application -->
+  <link rel="stylesheet" href="/home.css">
 
   <!-- Preload fonts from Google Fonts for premium typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -63,11 +65,12 @@
             title="Utilisateurs présents sur ce projet"></div>
 
           <div class="schema-control-group">
-            <button id="btn-projects" class="btn btn-secondary btn-sm" title="Parcourir les projets Git" style="display: none;">
+            <button id="btn-home" class="btn btn-secondary btn-sm" title="Revenir au choix du point de départ">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                <path d="M3 10.5 12 3l9 7.5"></path>
+                <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
               </svg>
-              Projets
+              Accueil
             </button>
             <div id="config-selector-container" class="branch-selector-container" style="display: none;">
               <label for="select-config" class="branch-label">Configuration :</label>
@@ -248,34 +251,116 @@
       </div>
     </div>
 
+    <!-- ══════════════════════════════════════════════════
+         ACCUEIL — point de départ de l'application
+         ══════════════════════════════════════════════════ -->
+    <main class="home-view" id="home-view" style="display: none;">
+      <div class="home-inner">
+        <header class="home-hero">
+          <h1 class="home-hero-title">Par où commencez-vous ?</h1>
+          <p class="home-hero-subtitle">
+            Ouvrez un projet Git déjà déclaré — ou démarrez sans projet.
+          </p>
+        </header>
+
+        <!-- ── Projets Git : le point de départ attendu ── -->
+        <section class="home-git" id="home-git" aria-labelledby="home-git-title">
+          <div class="home-git-header">
+            <h2 class="home-section-title" id="home-git-title">Projets Git</h2>
+            <div class="home-git-account">
+              <select id="projects-provider" class="form-control select-sm" aria-label="Forge Git"></select>
+              <div id="projects-user" class="projects-user" style="display: none;">
+                <span id="projects-user-chip" class="projects-user-chip"></span>
+                <button id="btn-git-logout" class="btn-link" title="Se déconnecter de la forge">Déconnexion</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="home-status" class="projects-status" style="display: none;"></div>
+
+          <!-- Couche projets non configurée par l'administrateur -->
+          <div id="home-git-unavailable" class="home-git-empty" style="display: none;">
+            <p>
+              Aucune forge Git n'est déclarée sur ce serveur. Les projets Git apparaîtront ici dès que
+              <code>GIT_PROVIDERS_JSON</code> ou <code>GIT_PROVIDERS_FILE</code> sera renseigné.
+            </p>
+          </div>
+
+          <!-- Visiteur non connecté à la forge -->
+          <div id="home-git-guest" class="home-git-empty" style="display: none;">
+            <p id="home-git-guest-text">Connectez-vous pour retrouver vos projets.</p>
+            <button id="btn-home-login" class="btn btn-primary" type="button">Se connecter à la forge</button>
+          </div>
+
+          <!-- Utilisateur connecté : reprise, recherche, arborescence -->
+          <div id="home-git-signed" class="home-git-signed" style="display: none;">
+            <div id="home-recents-section" class="home-recents-section" style="display: none;">
+              <h3 class="home-subsection-title">Reprendre</h3>
+              <div id="home-recents" class="home-recents"></div>
+            </div>
+
+            <div class="home-browse">
+              <h3 class="home-subsection-title">Ouvrir un projet</h3>
+              <input type="search" id="projects-search" class="form-control home-search"
+                placeholder="Rechercher un projet…" autocomplete="off" aria-label="Rechercher un projet">
+              <div id="projects-tree" class="projects-tree home-tree" role="tree"></div>
+            </div>
+          </div>
+
+          <div id="home-git-notice" class="home-git-notice"></div>
+        </section>
+
+        <!-- ── Points de départ sans projet déclaré ── -->
+        <section class="home-alt" aria-labelledby="home-alt-title">
+          <h2 class="home-section-title home-alt-title" id="home-alt-title">Sans projet déclaré</h2>
+          <div class="home-alt-grid">
+            <article class="home-card">
+              <div class="home-card-head">
+                <span class="home-card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                  </svg>
+                </span>
+                <h3 class="home-card-title">Page blanche</h3>
+              </div>
+              <p class="home-card-text">
+                Remplir un schéma et récupérer le fichier généré par copie. Rien n'est lu ni écrit dans Git.
+              </p>
+              <label class="form-label" for="home-blank-config">Schéma</label>
+              <select id="home-blank-config" class="form-control"></select>
+              <div class="home-card-actions">
+                <button id="btn-home-blank" class="btn btn-primary" type="button">Ouvrir l'éditeur</button>
+              </div>
+            </article>
+
+            <article class="home-card">
+              <div class="home-card-head">
+                <span class="home-card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                  </svg>
+                </span>
+                <h3 class="home-card-title">Dépôt Git non déclaré</h3>
+              </div>
+              <p class="home-card-text">
+                Lire un fichier dans n'importe quel dépôt avec son URL et un jeton, l'éditer, puis le
+                repousser. Le jeton est saisi à chaque fois et n'est jamais conservé.
+              </p>
+              <label class="form-label" for="home-manual-config">Schéma</label>
+              <select id="home-manual-config" class="form-control"></select>
+              <div class="home-card-actions">
+                <button id="btn-home-manual" class="btn btn-secondary" type="button">Synchroniser un dépôt…</button>
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </main>
+
     <!-- ============ Couche de gestion de projets Git ============ -->
     <div id="projects-overlay" class="projects-overlay" style="display: none;"></div>
-
-    <!-- Tiroir latéral : arborescence des groupes et projets -->
-    <aside id="projects-drawer" class="projects-drawer" style="display: none;" role="dialog" aria-modal="true"
-      aria-labelledby="projects-drawer-title">
-      <div class="projects-drawer-header">
-        <span class="projects-drawer-title" id="projects-drawer-title">Projets Git</span>
-        <button id="btn-close-projects" class="sync-modal-close" title="Fermer">✕</button>
-      </div>
-
-      <div class="projects-drawer-toolbar">
-        <select id="projects-provider" class="form-control select-sm" aria-label="Forge Git"></select>
-        <div id="projects-user" class="projects-user" style="display: none;">
-          <span id="projects-user-chip" class="projects-user-chip"></span>
-          <button id="btn-git-logout" class="btn-link" title="Se déconnecter de la forge">Déconnexion</button>
-        </div>
-      </div>
-
-      <div class="projects-drawer-search">
-        <input type="search" id="projects-search" class="form-control" placeholder="Rechercher un projet…"
-          autocomplete="off" aria-label="Rechercher un projet">
-      </div>
-
-      <div id="projects-tree" class="projects-tree" role="tree"></div>
-
-      <div id="projects-drawer-footer" class="projects-drawer-footer"></div>
-    </aside>
 
     <!-- Connexion à la forge Git -->
     <div id="git-login-modal" class="sync-modal projects-modal" style="display: none;" role="dialog" aria-modal="true"
@@ -460,7 +545,9 @@
     <!-- ══════════════════════════════════════════════════
          GRAPH MODE VIEW
          ══════════════════════════════════════════════════ -->
-    <div class="graph-view active" id="graph-view">
+    <!-- La classe « active » est posée par app.js : au démarrage, c'est la route
+         qui décide de l'écran affiché (accueil ou édition). -->
+    <div class="graph-view" id="graph-view">
       <div class="graph-layout">
 
         <!-- ── LEFT: Palette ── -->
@@ -666,8 +753,8 @@
   <!-- Moteur d'abstraction Input → Output -->
   <script src="/lib/transform-engine.js"></script>
   <script src="/field-constraints.js"></script>
-  <!-- État de navigation porté par l'URL (liens partageables) -->
-  <script src="/app-url-state.js"></script>
+  <!-- Routeur d'URL : une vraie adresse par écran, liens partageables -->
+  <script src="/app-router.js"></script>
   <!-- Application logic -->
   <script src="/app.js"></script>
   <!-- Graph engine -->

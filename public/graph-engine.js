@@ -879,7 +879,7 @@ class GraphEngine {
 
     // 7. L'URL suit la descente dans les objets, pour que le lien partagé
     //    rouvre exactement le même niveau.
-    if (window.AppUrlState) AppUrlState.syncView();
+    if (window.AppRouter) AppRouter.syncView();
   }
 
   buildBreadcrumbs() {
@@ -4061,7 +4061,7 @@ function switchToMode(mode) {
 
   // Le mode de saisie fait partie de « l'endroit où je suis » : il suit dans
   // l'URL, donc dans le lien partagé.
-  if (window.AppUrlState) AppUrlState.syncView();
+  if (window.AppRouter) AppRouter.syncView();
 }
 
 // Listen for graph data changes → update live output in graph output panel

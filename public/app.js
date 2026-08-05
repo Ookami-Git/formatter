@@ -9,14 +9,14 @@ let activeConfigId = '';
 const collapsedPaths = new Set();
 let hasUnsavedChanges = false;
 
-// Un lien partagé pointant vers un projet Git est honoré par projects.js : le
-// schéma vient alors de .formatter.yml, pas du paramètre `config`. On diffère
-// le chargement par défaut pour ne pas afficher puis remplacer un formulaire.
+// Une route de projet Git (/edit/<mode>/git/…) est honorée par projects.js : le
+// schéma vient alors de .formatter.yml. On diffère l'affichage pour ne pas
+// montrer puis remplacer un formulaire.
 let deepLinkBootPending = false;
 let deepLinkBootTimer = null;
 
 /**
- * Rend la main au chargement standard.
+ * Rend la main au démarrage standard.
  * @param {boolean} handled La couche projets a-t-elle ouvert le projet ?
  */
 function completeDeepLinkBoot(handled) {
@@ -26,10 +26,10 @@ function completeDeepLinkBoot(handled) {
 
   if (handled) return Promise.resolve(true);
 
-  return loadConfig(false).then(() => {
-    if (window.AppUrlState) AppUrlState.applyView(AppUrlState.initial);
-    return false;
-  });
+  // Le projet demandé n'a pas pu être ouvert : l'utilisateur reprend la main
+  // depuis l'accueil, où la raison lui est affichée.
+  showHome();
+  return Promise.resolve(false);
 }
 
 function markConfigDirty() {
@@ -53,6 +53,8 @@ const elConfigPath = document.getElementById('config-path');
 const elSchemaStatus = document.getElementById('schema-status');
 const elAppVersion = document.getElementById('app-version');
 const elBtnRefresh = document.getElementById('btn-refresh');
+const elBtnHome = document.getElementById('btn-home');
+const elHomeView = document.getElementById('home-view');
 const elFormFieldsContainer = document.getElementById('form-fields-container');
 
 const elCodeOutput = document.getElementById('code-output');
@@ -97,29 +99,42 @@ const formatButtons = [elFormatYaml, elFormatJson, elFormatHcl];
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', () => {
-  const bootState = window.AppUrlState ? AppUrlState.initial : {};
+  const route = window.AppRouter ? AppRouter.initial : { name: 'home' };
 
-  if (bootState.provider && bootState.project) {
+  if (route.name !== 'edit') {
+    // Rien de demandé : l'application s'ouvre sur son point de départ.
+    showHome({ keepUrl: true });
+  } else if (route.source === 'git') {
+    // L'ouverture est menée par la couche projets : le schéma vient du dépôt.
     deepLinkBootPending = true;
-    showProjectBootPlaceholder();
+    showHome({ keepUrl: true });
+    announceProjectOpening(route);
     // Garde-fou : couche projets absente, session expirée sans retour, réseau
     // muet… l'application ne doit pas rester bloquée sur ce message.
     deepLinkBootTimer = setTimeout(() => completeDeepLinkBoot(false), 20000);
   } else {
+    showEditor();
     loadConfig(false).then(() => {
-      if (window.AppUrlState) AppUrlState.applyView(AppUrlState.initial);
+      if (window.AppRouter) AppRouter.applyView(route);
     });
   }
 
   loadApplicationVersion();
   initGitSyncUI();
+  initHomeUI();
 
   // Set up event listeners
   elBtnRefresh.addEventListener('click', () => {
     if (confirm("Attention : Recharger le schéma va réinitialiser le formulaire et vous perdrez vos modifications actuelles. Voulez-vous continuer ?")) {
       branchesLoaded = false; // Reset branches cache on manual refresh
       urlOptionsCache.clear(); // Clear url options cache on manual refresh
-      loadConfig(true);
+
+      // Un projet ouvert impose son schéma : le rechargement doit le respecter,
+      // alors que l'adresse ne désigne plus de schéma.
+      const override = (window.FormatterProjects && FormatterProjects.isOpen())
+        ? FormatterProjects.schemaOverride()
+        : null;
+      loadConfig(true, override);
     }
   });
   elBtnCopy.addEventListener('click', copyToClipboard);
@@ -151,10 +166,7 @@ document.addEventListener('DOMContentLoaded', () => {
   elSelectGitBranch.addEventListener('change', () => {
     const selectedBranch = elSelectGitBranch.value;
     if (selectedBranch) {
-      const urlParams = new URLSearchParams(window.location.search);
-      const currentConfigId = urlParams.get('config') || '';
-      const branchKey = currentConfigId ? `active_git_branch_${currentConfigId}` : 'active_git_branch';
-      localStorage.setItem(branchKey, selectedBranch);
+      localStorage.setItem(schemaBranchKey(activeConfigId), selectedBranch);
       loadConfig(true);
     }
   });
@@ -163,38 +175,31 @@ document.addEventListener('DOMContentLoaded', () => {
   if (elSelectConfig) {
     elSelectConfig.addEventListener('change', () => {
       const selectedConfigId = elSelectConfig.value;
-      if (selectedConfigId) {
-        if (window.AppUrlState) {
-          AppUrlState.write({ config: selectedConfigId, node: null }, { push: true });
-        }
+      if (!selectedConfigId) return;
 
-        branchesLoaded = false;
-        urlOptionsCache.clear();
-        loadConfig(false);
+      if (window.AppRouter) {
+        AppRouter.navigate(
+          { name: 'edit', mode: currentEditMode(), source: 'local', configId: selectedConfigId },
+          { push: true }
+        );
       }
+
+      branchesLoaded = false;
+      urlOptionsCache.clear();
+      loadConfig(false);
     });
   }
 
-  // Handle back/forward navigation
-  window.addEventListener('popstate', () => {
-    const target = window.AppUrlState ? AppUrlState.read() : {};
-    const projectOpen = !!(window.FormatterProjects && FormatterProjects.isOpen());
+  if (elBtnHome) {
+    elBtnHome.addEventListener('click', () => {
+      if (!confirmLeaveEditor()) return;
+      if (window.FormatterProjects && FormatterProjects.isOpen()) FormatterProjects.close();
+      showHome({ push: true });
+    });
+  }
 
-    // Un projet ouvert impose son schéma et porte des saisies non publiées :
-    // l'historique ne rejoue que la vue, jamais un rechargement destructeur.
-    const configChanged = !projectOpen && (target.config || '') !== (activeConfigId || '');
-
-    if (configChanged) {
-      branchesLoaded = false;
-      urlOptionsCache.clear();
-      loadConfig(false).then(() => {
-        if (window.AppUrlState) AppUrlState.applyView(target);
-      });
-      return;
-    }
-
-    if (window.AppUrlState) AppUrlState.applyView(target);
-  });
+  // Boutons Précédent / Suivant du navigateur
+  if (window.AppRouter) AppRouter.onNavigate(handleRouteChange);
 
 
   formatButtons.forEach(btn => {
@@ -203,6 +208,233 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 });
+
+/* ==================================================================== *
+ * Écrans : accueil et édition
+ *
+ * L'accueil est le point de départ de l'application. L'éditeur n'est atteint
+ * qu'avec un point de départ choisi : un projet Git, ou un schéma.
+ * ==================================================================== */
+
+let currentView = 'home'; // 'home' | 'editor'
+
+function currentEditMode() {
+  return typeof currentMode !== 'undefined' ? currentMode : 'graph';
+}
+
+/**
+ * Affiche l'écran d'accueil.
+ * @param {{push?: boolean, keepUrl?: boolean}} options `push` empile une entrée
+ *        d'historique (retour volontaire à l'accueil) ; `keepUrl` laisse
+ *        l'adresse intacte (démarrage, ou navigation déjà effectuée par le
+ *        navigateur).
+ */
+function showHome(options = {}) {
+  currentView = 'home';
+
+  const mainView = document.getElementById('main-form-view');
+  const graphView = document.getElementById('graph-view');
+  if (mainView) mainView.style.display = 'none';
+  if (graphView) graphView.classList.remove('active');
+  if (elErrorView) elErrorView.style.display = 'none';
+  if (elHomeView) elHomeView.style.display = 'block';
+  document.body.classList.add('home-active');
+
+  // Le message de la visite précédente (échec d'ouverture, ouverture en cours)
+  // ne survit pas au retour sur l'accueil.
+  const homeStatus = document.getElementById('home-status');
+  if (homeStatus) homeStatus.style.display = 'none';
+
+  elAppTitle.textContent = 'Formulaire Dynamique';
+  elAppDescription.textContent = 'Choisissez un point de départ.';
+  if (elConfigPath) elConfigPath.textContent = '—';
+
+  if (!options.keepUrl && window.AppRouter) {
+    AppRouter.navigate({ name: 'home' }, { push: !!options.push });
+  }
+
+  loadHomeConfigs();
+
+  // La couche projets rend son propre bloc : elle peut être prête avant comme
+  // après cet affichage.
+  window.dispatchEvent(new CustomEvent('app-home-shown'));
+}
+
+function showEditor() {
+  currentView = 'editor';
+  if (elHomeView) elHomeView.style.display = 'none';
+  document.body.classList.remove('home-active');
+  applyModeVisibility();
+}
+
+// L'un des deux écrans d'édition est visible, jamais les deux : le mode courant
+// tranche, et à défaut la classe déjà posée sur la vue graphique.
+function applyModeVisibility() {
+  const mainView = document.getElementById('main-form-view');
+  const graphView = document.getElementById('graph-view');
+  const wantsGraph = (typeof currentMode !== 'undefined')
+    ? currentMode === 'graph'
+    : !!(graphView && graphView.classList.contains('active'));
+
+  if (wantsGraph) {
+    if (mainView) mainView.style.display = 'none';
+    if (graphView) graphView.classList.add('active');
+  } else {
+    if (graphView) graphView.classList.remove('active');
+    if (mainView) mainView.style.display = '';
+  }
+}
+
+// La couche projets bascule d'écran à l'ouverture et à la fermeture d'un projet.
+window.AppViews = { showHome, showEditor };
+
+// Quitter l'éditeur emporte les saisies non publiées : on ne le fait pas dans
+// le dos de l'utilisateur.
+function confirmLeaveEditor() {
+  if (currentView !== 'editor' || !hasUnsavedChanges) return true;
+  return confirm('Revenir à l’accueil ? Les modifications non publiées seront perdues.');
+}
+
+/**
+ * Navigation par les boutons Précédent / Suivant du navigateur.
+ * @param {object} target Route désignée par l'entrée d'historique.
+ */
+function handleRouteChange(target) {
+  const projectOpen = !!(window.FormatterProjects && FormatterProjects.isOpen());
+  const context = projectOpen ? FormatterProjects.context() : null;
+
+  // Retour sur le projet déjà ouvert : un projet impose son schéma et porte des
+  // saisies non publiées. Seule la vue est rejouée, jamais un rechargement.
+  if (target.name === 'edit' && target.source === 'git' && context
+    && context.providerId === target.providerId
+    && context.projectPath === target.projectPath
+    && (!target.branch || context.sourceBranch === target.branch)) {
+    AppRouter.applyView(target);
+    return;
+  }
+
+  if (projectOpen) {
+    if (!confirmLeaveEditor()) {
+      // L'utilisateur reste : l'adresse redécrit le projet ouvert.
+      AppRouter.syncView();
+      return;
+    }
+    FormatterProjects.close();
+  }
+
+  if (target.name !== 'edit') {
+    showHome({ keepUrl: true });
+    return;
+  }
+
+  if (target.source === 'git') {
+    // La couche projets rend elle-même compte de son échec sur l'accueil.
+    showHome({ keepUrl: true });
+    announceProjectOpening(target);
+    FormatterProjects.openAt({
+      providerId: target.providerId,
+      projectPath: target.projectPath,
+      branch: target.branch
+    });
+    return;
+  }
+
+  showEditor();
+  if ((target.configId || '') !== (activeConfigId || '')) {
+    branchesLoaded = false;
+    urlOptionsCache.clear();
+    loadConfig(false).then(() => AppRouter.applyView(target));
+    return;
+  }
+  AppRouter.applyView(target);
+}
+
+/* ==================================================================== *
+ * Points de départ sans projet Git déclaré
+ * ==================================================================== */
+
+let homeConfigsLoaded = false;
+
+// La liste des schémas est demandée sans en charger aucun : l'accueil ne doit
+// déclencher ni clonage, ni appel distant.
+async function loadHomeConfigs() {
+  if (homeConfigsLoaded) return;
+
+  const selects = [
+    document.getElementById('home-blank-config'),
+    document.getElementById('home-manual-config')
+  ].filter(Boolean);
+  if (selects.length === 0) return;
+
+  try {
+    const response = await fetch('/api/configs');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const result = await response.json();
+    if (!result.success || !Array.isArray(result.configs) || result.configs.length === 0) {
+      throw new Error(result.error || 'Aucun schéma déclaré.');
+    }
+
+    selects.forEach(select => {
+      select.innerHTML = '';
+      result.configs.forEach(config => {
+        const option = document.createElement('option');
+        option.value = config.id;
+        option.textContent = config.name;
+        option.title = config.description || '';
+        select.appendChild(option);
+      });
+    });
+    homeConfigsLoaded = true;
+  } catch (error) {
+    console.warn('Liste des schémas indisponible :', error.message);
+    selects.forEach(select => {
+      select.innerHTML = '<option value="">Schémas indisponibles</option>';
+    });
+  }
+}
+
+/**
+ * Démarre hors Git sur un schéma déclaré.
+ * @param {string} configId
+ * @param {{openSync?: boolean}} options `openSync` enchaîne sur la
+ *        synchronisation d'un dépôt non déclaré.
+ */
+async function startWithoutProject(configId, options = {}) {
+  if (!configId) return;
+
+  if (window.AppRouter) {
+    AppRouter.navigate(
+      { name: 'edit', mode: currentEditMode(), source: 'local', configId },
+      { push: true }
+    );
+  }
+
+  showEditor();
+  branchesLoaded = false;
+  urlOptionsCache.clear();
+  await loadConfig(false);
+
+  if (options.openSync) {
+    toggleSyncImportDrawer(true);
+    switchSyncImportTab('git');
+  }
+}
+
+function initHomeUI() {
+  const blankButton = document.getElementById('btn-home-blank');
+  const manualButton = document.getElementById('btn-home-manual');
+
+  if (blankButton) {
+    blankButton.addEventListener('click', () => {
+      startWithoutProject(document.getElementById('home-blank-config').value);
+    });
+  }
+  if (manualButton) {
+    manualButton.addEventListener('click', () => {
+      startWithoutProject(document.getElementById('home-manual-config').value, { openSync: true });
+    });
+  }
+}
 
 async function loadApplicationVersion() {
   if (!elAppVersion) return;
@@ -224,6 +456,8 @@ function updateUIForError(error) {
   const graphView = document.getElementById('graph-view');
   if (mainView) mainView.style.display = 'none';
   if (graphView) graphView.classList.remove('active');
+  if (elHomeView) elHomeView.style.display = 'none';
+  document.body.classList.remove('home-active');
 
   if (elModeSwitch) {
     elModeSwitch.classList.add('disabled');
@@ -246,40 +480,23 @@ function updateUIForSuccess() {
     elModeSwitch.classList.remove('disabled');
   }
 
-  const mainView = document.getElementById('main-form-view');
-  const graphView = document.getElementById('graph-view');
-
-  if (typeof currentMode !== 'undefined') {
-    if (currentMode === 'graph') {
-      if (mainView) mainView.style.display = 'none';
-      if (graphView) graphView.classList.add('active');
-    } else {
-      if (graphView) graphView.classList.remove('active');
-      if (mainView) mainView.style.display = '';
-    }
-  } else {
-    // Default fallback: check which one is active by class, otherwise show form
-    const isGraphActive = graphView && graphView.classList.contains('active');
-    if (isGraphActive) {
-      if (mainView) mainView.style.display = 'none';
-    } else {
-      if (mainView) mainView.style.display = '';
-    }
-  }
+  applyModeVisibility();
 }
 
-// Lien partagé vers un projet : on annonce l'attente plutôt que d'afficher un
-// formulaire vide que la couche projets remplacera aussitôt.
-function showProjectBootPlaceholder() {
-  if (elFormFieldsContainer) {
-    elFormFieldsContainer.innerHTML = `
-      <div class="loading-spinner-container">
-        <div class="spinner"></div>
-        <p>Ouverture du projet partagé…</p>
-      </div>
-    `;
+/**
+ * Route de projet Git : l'accueil reste affiché, avec l'annonce de l'ouverture
+ * en cours. L'éditeur n'apparaît qu'une fois le projet chargé — et si
+ * l'ouverture échoue, la raison s'affiche là où l'utilisateur peut agir.
+ * @param {object} route
+ */
+function announceProjectOpening(route) {
+  const status = document.getElementById('home-status');
+  if (status) {
+    status.style.display = 'block';
+    status.className = 'projects-status projects-status-info';
+    status.textContent = `Ouverture de ${route.projectPath}…`;
   }
-  setStatus('Ouverture du projet partagé…', 'orange');
+  setStatus('Ouverture du projet…', 'orange');
 }
 
 function displayWarnings(warnings) {
@@ -299,11 +516,24 @@ function displayWarnings(warnings) {
   }
 }
 
+// Clé de mémorisation de la branche/tag du dépôt de schémas, par schéma.
+function schemaBranchKey(configId) {
+  return configId ? `active_git_branch_${configId}` : 'active_git_branch';
+}
+
+// Schéma désigné par l'adresse courante, hors projet Git (où c'est
+// .formatter.yml qui l'impose).
+function routeConfigId() {
+  if (!window.AppRouter) return '';
+  const route = AppRouter.current();
+  return (route.name === 'edit' && route.source === 'local') ? (route.configId || '') : '';
+}
+
 // Load Config Schema from Backend API
 /**
  * @param {boolean} forceRefresh Re-clone/re-fetch the schema source.
  * @param {{configId?: string, branch?: string}|null} override Forces a schema
- *        and a ref instead of reading them from the URL and localStorage.
+ *        and a ref instead of reading them from the route and localStorage.
  *        Used when a Git project imposes its own schema via .formatter.yml.
  */
 async function loadConfig(forceRefresh = false, override = null) {
@@ -328,31 +558,14 @@ async function loadConfig(forceRefresh = false, override = null) {
   }
 
   // Temporary display restoration for the loading phase
-  const mainView = document.getElementById('main-form-view');
-  const graphView = document.getElementById('graph-view');
-  if (typeof currentMode !== 'undefined') {
-    if (currentMode === 'graph') {
-      if (mainView) mainView.style.display = 'none';
-      if (graphView) graphView.classList.add('active');
-    } else {
-      if (graphView) graphView.classList.remove('active');
-      if (mainView) mainView.style.display = '';
-    }
-  } else {
-    if (graphView && graphView.classList.contains('active')) {
-      if (mainView) mainView.style.display = 'none';
-    } else {
-      if (mainView) mainView.style.display = '';
-    }
-  }
+  applyModeVisibility();
 
   try {
-    const urlParams = new URLSearchParams(window.location.search);
     const currentConfigId = (override && override.configId)
       ? override.configId
-      : (urlParams.get('config') || '');
+      : routeConfigId();
 
-    const branchKey = currentConfigId ? `active_git_branch_${currentConfigId}` : 'active_git_branch';
+    const branchKey = schemaBranchKey(currentConfigId);
     const savedBranch = (override && override.branch !== undefined)
       ? override.branch
       : (localStorage.getItem(branchKey) || localStorage.getItem('active_git_branch'));
@@ -436,7 +649,7 @@ async function loadConfig(forceRefresh = false, override = null) {
 
     // La barre d'adresse décrit en permanence la position courante : elle est
     // partageable telle quelle, sans passer par le bouton dédié.
-    if (window.AppUrlState) AppUrlState.syncView();
+    if (window.AppRouter) AppRouter.syncView();
   } catch (error) {
     console.error('Error loading schema:', error);
     setStatus('Erreur de chargement', 'orange');
@@ -487,7 +700,7 @@ function switchTab(newIndex) {
 
   // Le graphe repart de la racine : le conteneur mémorisé dans l'URL
   // appartenait au document précédent.
-  if (window.AppUrlState) AppUrlState.syncView();
+  if (window.AppRouter) AppRouter.syncView();
 }
 
 function pathBasename(pathStr) {
@@ -2589,8 +2802,7 @@ async function loadGitBranches(activeBranch) {
   }
 
   try {
-    const urlParams = new URLSearchParams(window.location.search);
-    const currentConfigId = urlParams.get('config') || '';
+    const currentConfigId = activeConfigId || '';
     let url = '/api/branches';
     if (currentConfigId) {
       url += `?config=${encodeURIComponent(currentConfigId)}`;
@@ -2645,8 +2857,7 @@ async function loadGitBranches(activeBranch) {
 
       if (branchToSelect) {
         elSelectGitBranch.value = branchToSelect;
-        const branchKey = currentConfigId ? `active_git_branch_${currentConfigId}` : 'active_git_branch';
-        localStorage.setItem(branchKey, branchToSelect);
+        localStorage.setItem(schemaBranchKey(currentConfigId), branchToSelect);
       }
       branchesLoaded = true;
     }
@@ -3514,13 +3725,16 @@ function initGitSyncUI() {
 
   if (!elBtnToggleSync) return;
 
-  // Prefill Repo URL from URL param ?repo=...
-  const urlParams = new URLSearchParams(window.location.search);
-  const repoParam = urlParams.get('repo');
+  // Pré-remplissage de l'URL du dépôt par ?repo=… Le panneau ne s'ouvre que si
+  // un schéma est déjà chargé : sur l'accueil, c'est la carte « dépôt Git non
+  // déclaré » qui mène ici, une fois le schéma choisi.
+  const repoParam = new URLSearchParams(window.location.search).get('repo');
   if (repoParam) {
     if (elSyncRepoUrl) elSyncRepoUrl.value = repoParam;
-    toggleSyncImportDrawer(true);
-    switchSyncImportTab('git');
+    if (currentView === 'editor') {
+      toggleSyncImportDrawer(true);
+      switchSyncImportTab('git');
+    }
   }
 
   // Toggle sync container
