@@ -1,0 +1,11 @@
+{{- if and (include "formatter.projectsEnabled" .) .Values.app.gitProviders.providers (not .Values.app.gitProviders.existingConfigMap.name) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "formatter.fullname" . }}-git-providers
+  labels:
+    {{- include "formatter.labels" . | nindent 4 }}
+data:
+  {{ include "formatter.providersKey" . }}: |
+    {{- toYaml .Values.app.gitProviders.providers | nindent 4 }}
+{{- end }}
