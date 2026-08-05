@@ -32,10 +32,20 @@ const APP_VERSION = process.env.APP_VERSION || require('./package.json').version
 // In-memory locks to serialize concurrent git syncs for the same repo+branch
 const { acquire: acquireLock } = require('./lib/locks');
 
-// Mask token in URLs for safe logging
-function maskGitUrl(url) {
-  if (!url) return '';
-  return url.replace(/(https?:\/\/)([^@:]+)(:[^@]+)?@/, '$1***@');
+const { maskGitUrl, redactSecrets, redactGitError } = require('./lib/git-secrets');
+
+/**
+ * Run a git command so a failure can never carry a credential.
+ * Node echoes the full command line in the `message` of a failed `execSync`, so
+ * an authenticated URL (`https://oauth2:<token>@host`) would otherwise end up in
+ * the server logs and in the API response rendered by the UI.
+ */
+function gitExec(command, options = {}, secrets = []) {
+  try {
+    return execSync(command, options);
+  } catch (error) {
+    throw redactGitError(error, secrets);
+  }
 }
 
 // Concurrency-safe, parameterized Git sync function
@@ -70,10 +80,10 @@ async function syncGitRepoDynamic(repoUrl, branch, token, forceRefresh) {
     if (!fs.existsSync(path.join(targetDir, '.git'))) {
       fs.mkdirSync(targetDir, { recursive: true });
       console.log(`[Git] Cloning repository ${maskGitUrl(repoUrl)} (branch: ${branch}) into ${targetDir}...`);
-      execSync(`git ${gitProxyOpt} clone --single-branch --branch "${branch}" --depth 1 "${authRepoUrl}" "${targetDir}"`, { stdio: 'ignore' });
+      gitExec(`git ${gitProxyOpt} clone --single-branch --branch "${branch}" --depth 1 "${authRepoUrl}" "${targetDir}"`, { stdio: 'ignore' }, [token]);
     } else if (forceRefresh) {
       console.log(`[Git] Pulling latest changes from branch ${branch} in ${targetDir}...`);
-      execSync(`git ${gitProxyOpt} fetch origin "${branch}" && git ${gitProxyOpt} reset --hard FETCH_HEAD`, { cwd: targetDir, stdio: 'ignore' });
+      gitExec(`git ${gitProxyOpt} fetch origin "${branch}" && git ${gitProxyOpt} reset --hard FETCH_HEAD`, { cwd: targetDir, stdio: 'ignore' }, [token]);
     }
     console.log(`[Git] Synchronization successful for directory: ${dirHash}`);
     return targetDir;
@@ -210,7 +220,8 @@ async function loadSchemaData({ sourceType, localPath, gitRepoUrl, gitBranch, gi
     }
 
     fileContent = fs.readFileSync(resolvedPath, 'utf8');
-    sourceLabel = `${repoUrl} (${branch}) - ${configPath}`;
+    // The label is displayed in the UI: never expose credentials pasted in the URL.
+    sourceLabel = `${maskGitUrl(repoUrl)} (${branch}) - ${configPath}`;
     loadedGitBranch = branch;
   } else if (actualSourceType === 'url') {
     const urlAddress = (sourceType === 'default' && !url) ? URL_ADDRESS : url;
@@ -318,13 +329,14 @@ app.get('/api/branches', async (req, res) => {
     return res.status(400).json({ success: false, error: "La source de la configuration n'est pas configurée en mode Git." });
   }
 
+  let token = selectedConfig.gitToken || '';
+  if (token && token.startsWith('$')) {
+    token = process.env[token.substring(1)] || '';
+  }
+
   try {
     const repoUrl = selectedConfig.gitRepoUrl;
-    let token = selectedConfig.gitToken || '';
-    if (token && token.startsWith('$')) {
-      token = process.env[token.substring(1)] || '';
-    }
-    
+
     // Build authenticated repo URL
     let authRepoUrl = repoUrl;
     if (token) {
@@ -345,7 +357,7 @@ app.get('/api/branches', async (req, res) => {
     const gitProxyOpt = proxy ? `-c http.proxy="${proxy}"` : '';
 
     console.log(`[Git] Listing remote branches and tags for ${maskGitUrl(repoUrl)}...`);
-    const output = execSync(`git ${gitProxyOpt} ls-remote --heads --tags "${authRepoUrl}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const output = gitExec(`git ${gitProxyOpt} ls-remote --heads --tags "${authRepoUrl}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }, [token]);
     
     const branches = [];
     const tags = [];
@@ -371,12 +383,36 @@ app.get('/api/branches', async (req, res) => {
 
     res.json({ success: true, branches: branches, tags: tags });
   } catch (error) {
-    console.error('[Git] Failed to retrieve branches/tags:', error.message);
-    res.status(500).json({ success: false, error: 'Impossible de récupérer la liste des branches et tags', details: error.message });
+    const safeMessage = redactSecrets(error.message, [token]);
+    console.error('[Git] Failed to retrieve branches/tags:', safeMessage);
+    res.status(500).json({ success: false, error: 'Impossible de récupérer la liste des branches et tags', details: safeMessage });
   }
 });
 
 // Endpoint to load schema (GET)
+/**
+ * Liste des schémas déclarés, sans en charger aucun.
+ *
+ * L'écran d'accueil doit proposer les points de départ « hors Git » avant
+ * qu'un schéma ne soit chargé : `/api/config` ferait cloner un dépôt ou
+ * appeler une URL distante pour rien.
+ */
+app.get('/api/configs', (req, res) => {
+  try {
+    const configs = getConfigsList().map(config => ({
+      id: config.id,
+      name: config.name,
+      description: config.description || '',
+      sourceType: config.sourceType || 'local'
+    }));
+    res.json({ success: true, configs });
+  } catch (error) {
+    const safeMessage = redactSecrets(error.message);
+    console.error('Error listing configurations:', safeMessage);
+    res.status(500).json({ success: false, error: safeMessage });
+  }
+});
+
 app.get('/api/config', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Pragma', 'no-cache');
@@ -417,10 +453,11 @@ app.get('/api/config', async (req, res) => {
 
     res.json(result);
   } catch (error) {
-    console.error('Error loading configuration:', error);
+    const safeMessage = redactSecrets(error.message);
+    console.error('Error loading configuration:', safeMessage);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: safeMessage
     });
   }
 });
@@ -481,10 +518,11 @@ app.get('/api/form', async (req, res) => {
 
     res.json(formData);
   } catch (error) {
-    console.error('Error loading form configuration:', error);
+    const safeMessage = redactSecrets(error.message);
+    console.error('Error loading form configuration:', safeMessage);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: safeMessage
     });
   }
 });
@@ -968,19 +1006,19 @@ app.post('/api/sync/pull', async (req, res) => {
 
     let cloneSuccess = false;
     try {
-      execSync(`git ${gitProxyOpt} clone --single-branch --branch "${sourceBranch}" --depth 1 "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' });
+      gitExec(`git ${gitProxyOpt} clone --single-branch --branch "${sourceBranch}" --depth 1 "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' }, [token]);
       cloneSuccess = true;
     } catch (cloneErr) {
       console.warn(`[Git Pull] Shallow clone failed, trying full clone: ${cloneErr.message}`);
       try {
         fs.rmSync(tempDir, { recursive: true, force: true });
         fs.mkdirSync(tempDir, { recursive: true });
-        execSync(`git ${gitProxyOpt} clone "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' });
+        gitExec(`git ${gitProxyOpt} clone "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' }, [token]);
         cloneSuccess = true;
 
         if (fs.existsSync(path.join(tempDir, '.git'))) {
           try {
-            execSync(`git checkout "${sourceBranch}"`, { cwd: tempDir, stdio: 'ignore' });
+            gitExec(`git checkout "${sourceBranch}"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
           } catch (checkoutErr) {
             console.warn(`[Git Pull] Checkout of ${sourceBranch} failed: ${checkoutErr.message}`);
           }
@@ -1037,8 +1075,9 @@ app.post('/api/sync/pull', async (req, res) => {
     });
 
   } catch (error) {
-    console.error(`[Git Pull] Error: ${error.message}`);
-    res.status(500).json({ success: false, error: error.message });
+    const safeMessage = redactSecrets(error.message, [token]);
+    console.error(`[Git Pull] Error: ${safeMessage}`);
+    res.status(500).json({ success: false, error: safeMessage });
   } finally {
     deleteFolderRecursive(tempDir);
   }
@@ -1079,18 +1118,18 @@ app.post('/api/sync/commit', async (req, res) => {
     let clonedSuccessfully = false;
     let isRepoEmpty = false;
     try {
-      execSync(`git ${gitProxyOpt} clone --single-branch --branch "${sourceBranch}" --depth 1 "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' });
+      gitExec(`git ${gitProxyOpt} clone --single-branch --branch "${sourceBranch}" --depth 1 "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' }, [token]);
       clonedSuccessfully = true;
     } catch (cloneErr) {
       console.warn(`[Git Commit] Shallow clone of branch ${sourceBranch} failed, trying full clone: ${cloneErr.message}`);
       try {
         fs.rmSync(tempDir, { recursive: true, force: true });
         fs.mkdirSync(tempDir, { recursive: true });
-        execSync(`git ${gitProxyOpt} clone "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' });
+        gitExec(`git ${gitProxyOpt} clone "${authRepoUrl}" "${tempDir}"`, { stdio: 'ignore' }, [token]);
         clonedSuccessfully = true;
 
         try {
-          execSync(`git log -1`, { cwd: tempDir, stdio: 'ignore' });
+          gitExec(`git log -1`, { cwd: tempDir, stdio: 'ignore' }, [token]);
         } catch (e) {
           isRepoEmpty = true;
         }
@@ -1101,16 +1140,16 @@ app.post('/api/sync/commit', async (req, res) => {
 
     if (isRepoEmpty) {
       console.log(`[Git Commit] Repository is empty. Creating branch ${destBranch}...`);
-      execSync(`git checkout -b "${destBranch}"`, { cwd: tempDir, stdio: 'ignore' });
+      gitExec(`git checkout -b "${destBranch}"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
     } else {
       if (destBranch !== sourceBranch) {
         console.log(`[Git Commit] Branching from ${sourceBranch} to ${destBranch}...`);
         try {
-          execSync(`git checkout -b "${destBranch}"`, { cwd: tempDir, stdio: 'ignore' });
+          gitExec(`git checkout -b "${destBranch}"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
         } catch (branchErr) {
           console.warn(`[Git Commit] Branch ${destBranch} already exists locally, checking out and resetting: ${branchErr.message}`);
-          execSync(`git checkout "${destBranch}"`, { cwd: tempDir, stdio: 'ignore' });
-          execSync(`git reset --hard origin/${sourceBranch}`, { cwd: tempDir, stdio: 'ignore' });
+          gitExec(`git checkout "${destBranch}"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
+          gitExec(`git reset --hard origin/${sourceBranch}`, { cwd: tempDir, stdio: 'ignore' }, [token]);
         }
       } else {
         console.log(`[Git Commit] Staying on branch ${sourceBranch}...`);
@@ -1137,11 +1176,11 @@ app.post('/api/sync/commit', async (req, res) => {
       filesToCommit.push(relativeAbstractPath);
     }
 
-    execSync(`git config user.name "Form Generator"`, { cwd: tempDir, stdio: 'ignore' });
-    execSync(`git config user.email "form-generator@local"`, { cwd: tempDir, stdio: 'ignore' });
+    gitExec(`git config user.name "Form Generator"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
+    gitExec(`git config user.email "form-generator@local"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
 
     for (const file of filesToCommit) {
-      execSync(`git add "${file}"`, { cwd: tempDir, stdio: 'ignore' });
+      gitExec(`git add "${file}"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
     }
 
     let hasChanges = true;
@@ -1153,7 +1192,7 @@ app.post('/api/sync/commit', async (req, res) => {
     }
 
     if (hasChanges) {
-      execSync(`git commit -m "update: configuration updated via dynamic form"`, { cwd: tempDir, stdio: 'ignore' });
+      gitExec(`git commit -m "update: configuration updated via dynamic form"`, { cwd: tempDir, stdio: 'ignore' }, [token]);
       console.log(`[Git Commit] Committed changes.`);
     } else {
       console.log(`[Git Commit] No changes detected. Pushing HEAD anyway.`);
@@ -1171,7 +1210,7 @@ app.post('/api/sync/commit', async (req, res) => {
     }
 
     console.log(`[Git Commit] Pushing to branch ${destBranch}...`);
-    execSync(pushCmd, { cwd: tempDir, stdio: 'ignore' });
+    gitExec(pushCmd, { cwd: tempDir, stdio: 'ignore' }, [token]);
     console.log(`[Git Commit] Push successful!`);
 
     let webUrl = repoUrl.replace(/(https?:\/\/)([^@]+@)?/, '$1').replace(/\.git$/, '');
@@ -1204,8 +1243,9 @@ app.post('/api/sync/commit', async (req, res) => {
     });
 
   } catch (error) {
-    console.error(`[Git Commit] Error: ${error.message}`);
-    res.status(500).json({ success: false, error: error.message });
+    const safeMessage = redactSecrets(error.message, [token]);
+    console.error(`[Git Commit] Error: ${safeMessage}`);
+    res.status(500).json({ success: false, error: safeMessage });
   } finally {
     deleteFolderRecursive(tempDir);
   }

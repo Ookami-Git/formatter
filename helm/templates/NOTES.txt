@@ -39,7 +39,7 @@ Couche projets Git : activée.
 {{- end }}
 {{- else }}
 
-Couche projets Git : désactivée (le bouton « Projets » reste masqué).
+Couche projets Git : désactivée (l'accueil ne propose que les départs sans projet).
   Pour l'activer, déclarez vos forges dans app.gitProviders.providers et passez
   app.gitProviders.enabled à true.
 {{- end }}

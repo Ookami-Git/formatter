@@ -81,7 +81,8 @@ app:
   # ──────────────────────────────────────────────
   # Permet à l'utilisateur de parcourir des groupes/projets GitLab, d'ouvrir un
   # projet et de publier sur une branche de travail dédiée. Désactivée par
-  # défaut : le bouton « Projets » reste alors masqué dans l'interface.
+  # défaut : l'écran d'accueil ne propose alors que les départs sans projet
+  # déclaré (page blanche, dépôt Git non déclaré).
   gitProviders:
     # -- Activer la couche projets. Requiert `providers` ou `existingConfigMap`.
     enabled: false
@@ -140,6 +141,11 @@ app:
 
     # -- Expiration d'un verrou de champ abandonné (ms)
     lockTtlMs: 120000
+
+    # -- Durée de conservation d'un brouillon partagé après le départ du dernier
+    #    participant (ms). Le brouillon vit en mémoire : il permet de recharger
+    #    sa page sans perdre des modifications non publiées.
+    draftTtlMs: 1800000
 
     # -- Délai maximal d'une commande Git (ms)
     gitTimeoutMs: 120000

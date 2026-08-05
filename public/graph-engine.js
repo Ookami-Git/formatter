@@ -876,6 +876,10 @@ class GraphEngine {
 
     // 6. Reset view or fit view
     this.fitView();
+
+    // 7. L'URL suit la descente dans les objets, pour que le lien partagé
+    //    rouvre exactement le même niveau.
+    if (window.AppRouter) AppRouter.syncView();
   }
 
   buildBreadcrumbs() {
@@ -2755,10 +2759,21 @@ class GraphEngine {
   }
 
   buildGlobalFieldsHTML(fields, values, parentNode) {
+    // Le HTML renvoyé remplace les champs existants : les verrous détenus par
+    // les autres utilisateurs doivent être réappliqués sur ce DOM neuf. Le
+    // rafraîchissement est différé à la frame suivante, donc après l'insertion
+    // faite par l'appelant.
+    window.FormatterRealtime?.refreshLocks();
+
     const nodePathSegments = parentNode ? this.getNodePathSegments(parentNode) : [];
     const nodePath = parentNode ? this.getNodePathString(parentNode) : '';
     const rawData = this.toFormData(true);
     return fields.map(f => {
+      // Chemin de données complet du champ : sert de clé de verrou temps réel,
+      // et doit être identique à celui du mode formulaire et du tiroir pour
+      // qu'un champ verrouillé le reste quel que soit le mode de saisie.
+      const rtField = fieldLockKey(nodePath, f.name);
+
       // Evaluate condition
       let conditionMet = true;
       if (f.condition && rawData) {
@@ -2778,7 +2793,7 @@ class GraphEngine {
           <div class="switch-mini" style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;">
             <span class="switch-mini-label" style="font-size:0.75rem;color:var(--text-muted);">${val ? 'Activé' : 'Désactivé'}</span>
             <label class="switch" style="width:36px;height:20px;">
-              <input type="checkbox" data-field-name="${f.name}" data-field-type="boolean" ${checked}>
+              <input type="checkbox" data-field-name="${f.name}" data-field-type="boolean" data-rt-field="${escapeHtml(rtField)}" ${checked}>
               <span class="slider"></span>
             </label>
           </div>
@@ -2799,7 +2814,7 @@ class GraphEngine {
             const checked = selectedValues.includes(String(v)) ? 'checked' : '';
             const disabled = !checked && maxSelections !== null && selectedValues.length >= maxSelections ? 'disabled' : '';
             return `<label class="graph-node-checkbox-item">
-              <input type="checkbox" data-field-name="${f.name}" data-field-type="array" data-max-items="${maxSelections ?? ''}" value="${escapeHtml(v)}" ${checked} ${disabled}>
+              <input type="checkbox" data-field-name="${f.name}" data-field-type="array" data-max-items="${maxSelections ?? ''}" data-rt-field="${escapeHtml(`${rtField}[${v}]`)}" value="${escapeHtml(v)}" ${checked} ${disabled}>
               <span>${escapeHtml(l)}</span>
             </label>`;
           }).join('');
@@ -2816,7 +2831,7 @@ class GraphEngine {
         const itemsHTML = items.map((item, index) => `
           <div class="graph-node-array-item-row">
             <input type="${inputType}" class="graph-node-array-item-input" data-field-name="${f.name}" data-field-type="array-item"
-              data-field-item-type="${itemType}" data-array-index="${index}"
+              data-field-item-type="${itemType}" data-array-index="${index}" data-rt-field="${escapeHtml(`${rtField}[${index}]`)}"
               value="${escapeHtml(item)}" placeholder="${itemType === 'string' ? '...' : ''}">
             <button type="button" class="graph-node-btn graph-node-array-item-remove" data-field-name="${f.name}" data-array-index="${index}" title="Supprimer l'élément">×</button>
           </div>
@@ -2841,14 +2856,14 @@ class GraphEngine {
         }).join('');
         return `<div class="graph-node-field${hiddenClass}" data-field-name="${f.name}">
           <div class="graph-node-field-label">${getGraphFieldLabelHtml(f)}</div>
-          <select data-field-name="${f.name}" data-field-type="select">${optionsHTML}</select>
+          <select data-field-name="${f.name}" data-field-type="select" data-rt-field="${escapeHtml(rtField)}">${optionsHTML}</select>
         </div>`;
       }
       const inputType = (f.type === 'integer' || f.type === 'number') ? 'number' : 'text';
       const inputAttributes = FieldConstraints.inputAttributes(f);
       return `<div class="graph-node-field${hiddenClass}" data-field-name="${f.name}">
         <div class="graph-node-field-label">${getGraphFieldLabelHtml(f)}</div>
-        <input type="${inputType}" data-field-name="${f.name}" data-field-type="${f.type}"
+        <input type="${inputType}" data-field-name="${f.name}" data-field-type="${f.type}" data-rt-field="${escapeHtml(rtField)}"
           value="${val !== undefined ? escapeHtml(val) : ''}"
           ${Object.entries(inputAttributes).map(([name, value]) => `${name}="${escapeHtml(value)}"`).join(' ')}
           placeholder="${f.default !== undefined ? escapeHtml(f.default) : ''}">
@@ -3144,6 +3159,9 @@ class GraphEngine {
     // Open
     this.drawer.classList.add('open');
     this.drawerOverlay.classList.add('active');
+
+    // Le tiroir vient d'être peuplé : réafficher les champs déjà verrouillés.
+    window.FormatterRealtime?.refreshLocks();
   }
 
   onDrawerChange() {
@@ -3479,6 +3497,49 @@ class GraphEngine {
     this.arrangeInitialLayout();
     this.updateAllConnections();
     this.updateValidationState();
+  }
+
+  // Retrouve un nœud par son chemin de données. Les identifiants de nœud sont
+  // générés localement : ils ne survivent pas à une reconstruction du graphe,
+  // contrairement au chemin, qui est le même chez tous les participants.
+  findNodeIdByPath(pathString) {
+    if (!pathString) return null;
+    for (const node of this.nodes.values()) {
+      if (node.id !== 'global' && this.getNodePathString(node) === pathString) return node.id;
+    }
+    return null;
+  }
+
+  /**
+   * Recharge tout le graphe depuis un document venu d'un autre participant.
+   *
+   * `fromFormData` repart de la racine et réarrange les nœuds : le contexte de
+   * navigation et le tiroir ouvert sont donc mémorisés par chemin, puis
+   * rétablis, pour ne pas éjecter l'utilisateur de ce qu'il était en train
+   * d'éditer parce que quelqu'un a ajouté un élément ailleurs.
+   */
+  reloadFromData(formData, schema) {
+    const contextNode = this.currentParentId ? this.nodes.get(this.currentParentId) : null;
+    const contextPath = contextNode ? this.getNodePathString(contextNode) : null;
+
+    const drawerWasOpen = this.drawer && this.drawer.classList.contains('open');
+    const drawerNode = this.activeDrawerNodeId ? this.nodes.get(this.activeDrawerNodeId) : null;
+    const drawerPath = drawerNode && drawerNode.id !== 'global' ? this.getNodePathString(drawerNode) : null;
+    const drawerWasGlobal = this.activeDrawerNodeId === 'global';
+
+    this.fromFormData(formData, schema);
+
+    if (contextPath) {
+      const contextId = this.findNodeIdByPath(contextPath);
+      if (contextId) this.enterNode(contextId);
+    }
+
+    if (drawerWasOpen) {
+      const targetId = drawerWasGlobal ? 'global' : this.findNodeIdByPath(drawerPath);
+      // L'élément édité vient peut-être d'être supprimé par quelqu'un d'autre.
+      if (targetId && this.nodes.has(targetId)) this.openDrawer(targetId);
+      else this.closeDrawer();
+    }
   }
 
   extractDrawerValues() {
@@ -3997,6 +4058,10 @@ function switchToMode(mode) {
       updateLiveOutput();
     }
   }
+
+  // Le mode de saisie fait partie de « l'endroit où je suis » : il suit dans
+  // l'URL, donc dans le lien partagé.
+  if (window.AppRouter) AppRouter.syncView();
 }
 
 // Listen for graph data changes → update live output in graph output panel
@@ -4004,6 +4069,9 @@ window.addEventListener('graph-data-changed', () => {
   if (typeof markConfigDirty === 'function') markConfigDirty();
   if (currentMode !== 'graph' || !graphEngine) return;
   updateGraphOutput();
+  // Structure ou valeur : le brouillon partagé porte les deux. La publication
+  // est regroupée et ignorée pendant l'application d'un document distant.
+  window.FormatterRealtime?.publishDocument();
 });
 
 function updateGraphOutput() {

@@ -19,7 +19,9 @@ Générateur de formulaire dynamique qui produit du **JSON**, **YAML** ou **HCL/
 - 📥 **Import** — Coller une configuration existante pour la modifier via le formulaire
 - 🔐 **Source Git privée** — Charger le schéma depuis un dépôt Git privé (GitHub/GitLab) via token
 - 🗃️ **Gestion de projets Git** — Parcourir les groupes/projets GitLab, ouvrir un projet et publier sur une branche de travail dédiée ([détails](#️-gestion-de-projets-git))
-- 👥 **Collaboration temps réel** — Bulles de présence et verrouillage des champs quand plusieurs personnes éditent le même projet
+- 🏠 **Écran d'accueil** — Point de départ de l'application : reprise des projets récents, arborescence de la forge, ou départ sans projet déclaré ([détails](#écran-daccueil--choisir-un-point-de-départ))
+- 🔗 **Liens partageables** — Une vraie adresse par écran (`/edit/graph/git/<forge>/<projet>/-/<branche>`), qui suit votre position et la rejoue chez le destinataire ([détails](#-adresses-et-liens-directs))
+- 👥 **Collaboration temps réel** — Bulles de présence, verrouillage des champs et brouillon partagé (les ajouts, suppressions et renommages arrivent chez les autres participants) quand plusieurs personnes éditent le même projet
 - 🏗️ **Terraform natif** — Parse directement les fichiers `variables.tf` avec validation, types complexes, etc.
 - ✅ **Healthcheck** — Endpoint `/healthz` pour Kubernetes liveness/readiness probes
 - 📋 **Copier en 1 clic** — Bouton de copie dans le presse-papier
@@ -76,6 +78,36 @@ npm start
 
 ## 🖥️ Interface d’édition
 
+### Écran d’accueil : choisir un point de départ
+
+L’application s’ouvre sur **l’accueil**, à l’adresse `/`. Aucun schéma n’est chargé avant qu’un
+point de départ ne soit choisi. Trois départs sont proposés, du plus courant au plus manuel :
+
+1. **Reprendre** — les projets Git déjà ouverts depuis ce navigateur, avec leur branche source. Un
+   clic rouvre le projet sans repasser par le choix de la branche.
+2. **Ouvrir un projet** — l’arborescence des groupes et projets de la forge déclarée, et une
+   recherche récursive. C’est le parcours principal, décrit dans
+   [Gestion de projets Git](#-gestion-de-projets-git).
+3. **Sans projet déclaré** — deux départs de secours :
+   - **Page blanche** : choisir un schéma et remplir le formulaire, sans rien lire ni écrire dans
+     Git ; le résultat est récupéré par copie.
+   - **Dépôt Git non déclaré** : choisir un schéma puis ouvrir la
+     [synchronisation Git](#import-et-synchronisation-git) pour lire un fichier dans n’importe quel
+     dépôt (URL + jeton saisis à chaque fois), l’éditer et le repousser.
+
+La liste des schémas proposés vient de `GET /api/configs`, qui n’en charge aucun : l’accueil ne
+déclenche ni clonage de dépôt de schémas, ni appel distant.
+
+Le bouton **Accueil** de l’en-tête y ramène à tout moment. Quitter un projet ou se déconnecter de la
+forge y ramène également. Tant que des modifications ne sont pas publiées, une confirmation est
+demandée avant de quitter.
+
+> La liste de reprise est mémorisée dans le navigateur (`localStorage`, clé
+> `formatter.recentProjects`) et ne contient que ce que porte déjà un lien partagé : identifiant de
+> forge, chemin du projet, branche et libellé. Ni jeton, ni mot de passe, ni URL de dépôt.
+
+### Les deux modes d’édition
+
 L’application propose deux vues qui manipulent exactement les mêmes données. Vous pouvez passer de l’une à l’autre à tout moment avec les boutons **Formulaire** et **Graphique** dans l’en-tête, sans conversion ni perte des valeurs déjà saisies.
 
 ### Mode graphique
@@ -91,13 +123,18 @@ Les liens entre nœuds représentent leur hiérarchie. Les breadcrumbs permetten
 
 Le panneau **Aperçu code** à droite est mis à jour en direct. Il peut être réduit, basculé entre YAML, JSON et HCL/tfvars, puis copié dans le presse-papier.
 
+Quand un projet Git est ouvert à plusieurs, les champs des cartes et du tiroir participent au
+[verrouillage temps réel](#collaboration-temps-réel) au même titre que ceux du mode formulaire.
+
 ### Mode formulaire
 
 Le mode **Formulaire** affiche les mêmes champs dans une vue plus linéaire. Il reste préférable pour une saisie dense ou pour relire rapidement les valeurs. Le résultat généré est également mis à jour en direct, peut ignorer les valeurs vides, changer de format et être copié.
 
 ### Import et synchronisation Git
 
-Le bouton **Sync** ouvre deux outils :
+Ces outils s’adressent aux dépôts qu’aucun administrateur n’a déclarés. Ils s’atteignent depuis la
+carte **Dépôt Git non déclaré** de l’accueil, ou par le bouton **Sync** de l’en-tête une fois un
+schéma chargé. Le bouton **Sync** ouvre deux outils :
 
 - **Import manuel** : collez un document JSON, YAML ou HCL/tfvars. Les valeurs reconnues sont appliquées au schéma courant et apparaissent immédiatement dans les deux modes d’édition.
 - **Synchronisation Git** : lisez un fichier depuis un dépôt, modifiez-le dans l’interface, puis poussez le résultat soit vers la branche source, soit vers la branche `feature/form-update`. Dans ce dernier cas, l’application fournit le lien vers la Pull/Merge Request à créer ou consulter.
@@ -108,9 +145,10 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 
 | Élément | Rôle |
 |---|---|
-| **Projets** | Ouvre l’arborescence des projets Git (visible uniquement si la couche projets est configurée). |
+| **Accueil** | Revient au choix du point de départ : reprise, arborescence des projets Git, départs sans projet. |
 | Bulles de présence | Utilisateurs actuellement sur le même projet. |
-| Barre de projet | Projet ouvert, `branche source → branche de travail`, fichier généré, et le bouton **Pousser les changements**. |
+| Barre de projet | Projet ouvert, `branche source → branche de travail`, fichier généré, et les boutons **Partager** / **Pousser les changements**. |
+| **Partager** | Copie un lien qui rouvre le projet à l’endroit exact où vous êtes (mode, onglet, objet ouvert). |
 | Sélecteur **Configuration** | Change de schéma lorsque le mode multi-configurations est activé. |
 | Sélecteur **Branche** | Charge une autre branche quand la configuration utilise Git. |
 | **Recharger** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. |
@@ -150,6 +188,7 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 | `FORMATTER_WORK_BRANCH` | Branche de travail sur laquelle atterrissent toutes les éditions | `formatter` | Non |
 | `FORMATTER_MANIFEST_PATH` | Nom du fichier de configuration projet | `.formatter.yml` | Non |
 | `FORMATTER_LOCK_TTL_MS` | Expiration d'un verrou de champ abandonné | `120000` | Non |
+| `FORMATTER_DRAFT_TTL_MS` | Conservation d'un brouillon partagé après le départ du dernier participant | `1800000` | Non |
 | `GIT_TIMEOUT_MS` | Délai maximal d'une commande Git | `120000` | Non |
 | `HTTP_CLIENT_TIMEOUT_MS` | Délai maximal des appels à l'API de la forge | `30000` | Non |
 
@@ -189,7 +228,7 @@ app:
         existingTokenSecret: "my-git-secret"  # → utilise un Secret existant (clé: GIT_TOKEN)
 ```
 
-> **Note :** L'injection est automatique — GitHub reçoit `https://TOKEN@github.com/...`, GitLab reçoit `https://oauth2:TOKEN@gitlab.com/...`. Le token est masqué dans les logs serveur.
+> **Note :** L'injection est automatique — GitHub reçoit `https://TOKEN@github.com/...`, GitLab reçoit `https://oauth2:TOKEN@gitlab.com/...`. Le token est masqué dans les logs serveur **et dans les messages d'erreur renvoyés à l'interface** (voir [Expurgation des identifiants](#expurgation-des-identifiants)).
 
 ---
 
@@ -250,12 +289,57 @@ docker run -d -p 3000:3000 \
 
 ---
 
-### 🔗 Liens directs via URL
-Une fois configuré, vous pouvez charger directement une configuration cible en ajoutant le paramètre de requête `config` dans l'URL :
-- `http://localhost:3000/?config=app-infra`
-- `http://localhost:3000/?config=app-k8s`
+### 🔗 Adresses et liens directs
 
-Le basculement dans l'interface met à jour l'URL dynamiquement sans rechargement de page, préservant une expérience Single Page Application (SPA).
+Chaque écran a **une vraie adresse**. L'application reste une Single Page Application — aucune
+navigation ne recharge la page — mais la barre d'adresse décrit en permanence l'endroit exact où
+vous vous trouvez, et un lien copié tel quel rouvre le même écran (ou bouton **Partager** de la
+barre de projet).
+
+| Adresse | Écran |
+|---|---|
+| `/` | Accueil : choix du point de départ. |
+| `/edit/<mode>/local/<schéma>` | Édition hors Git sur un schéma déclaré. |
+| `/edit/<mode>/git/<forge>/<chemin/projet>/-/<branche>` | Projet Git ouvert depuis cette branche source. |
+
+`<mode>` vaut `graph` (visuel) ou `form` (formulaire). Exemples :
+
+```
+http://localhost:3000/edit/graph/local/app-infra
+http://localhost:3000/edit/form/local/app-k8s
+http://localhost:3000/edit/graph/git/gitlab-interne/infra/socle-k8s/-/main
+http://localhost:3000/edit/form/git/gitlab-interne/infra/socle/apps/api/-/feature/refonte-ui
+```
+
+Le chemin d'un projet **et** un nom de branche peuvent tous deux contenir des `/` : le segment `-`
+les sépare, comme dans les URLs de GitLab. Tout ce qui précède `/-/` est le projet, tout ce qui suit
+est la branche.
+
+Les paramètres de requête ne portent que l'état de vue transitoire, et seulement quand il y a
+quelque chose à restaurer :
+
+| Paramètre | Rôle | Exemple |
+|---|---|---|
+| `tab` | Index du document actif en multi-documents YAML (omis pour le premier). | `?tab=1` |
+| `node` | Chemin de données du conteneur ouvert en mode visuel. | `?node=servers%5B0%5D.disks` |
+
+> Une adresse ne contient **aucun secret** : ni jeton, ni mot de passe, ni URL de dépôt privé.
+> Le destinataire s'authentifie avec ses propres accès à la forge.
+
+Quelques comportements utiles :
+- Une adresse inconnue ramène à l'accueil : il n'y a pas d'écran d'erreur 404 dans une application
+  dont l'accueil est le point de départ.
+- Un `node` qui n'existe plus (élément supprimé depuis l'envoi du lien) ouvre simplement la racine
+  du graphe, sans erreur.
+- Tant qu'un projet Git est ouvert, les boutons **Précédent / Suivant** du navigateur ne rejouent
+  que la vue (mode, onglet, objet) : ils ne rechargent jamais le schéma. Revenir avant l'ouverture
+  du projet demande confirmation si des modifications ne sont pas publiées.
+
+> **Rupture de compatibilité (depuis la 1.7.0).** Les anciens liens à paramètres de requête
+> (`/?config=…`, `/?provider=…&project=…&branch=…&mode=…`) ne désignent plus d'écran : ils ouvrent
+> l'accueil. Les liens partagés avant cette version doivent être régénérés avec le bouton
+> **Partager**. Le paramètre `?repo=` (pré-remplissage de l'URL de dépôt dans la synchronisation
+> manuelle) reste accepté.
 
 ---
 
@@ -265,8 +349,8 @@ Cette couche transforme l'application en poste de travail : au lieu de ressaisir
 un jeton, une branche et un chemin de fichier à chaque édition, l'utilisateur **choisit un projet**
 et tout le reste est déduit du dépôt lui-même.
 
-Elle est **entièrement optionnelle** : sans `GIT_PROVIDERS_JSON`, l'application se comporte
-exactement comme avant et le bouton *Projets* reste masqué.
+Elle est **entièrement optionnelle** : sans `GIT_PROVIDERS_JSON`, l'accueil l'indique et ne propose
+que les départs sans projet déclaré (page blanche, dépôt Git non déclaré).
 
 ### Principe
 
@@ -317,14 +401,38 @@ récursive (sous-groupes puis projets), une racine `project` ajoute directement 
 
 ### Parcours utilisateur
 
-1. **Projets** → connexion à la forge : jeton d'accès personnel (portée `api`) ou identifiant / mot de passe.
+1. **Accueil** → connexion à la forge : jeton d'accès personnel (portée `api`) ou identifiant / mot de passe.
 2. Parcourir l'arborescence ou rechercher un projet (recherche récursive dans les groupes déclarés).
+   Un projet déjà ouvert depuis ce navigateur apparaît dans **Reprendre** : un clic suffit, la
+   branche source est déjà connue.
 3. Cliquer sur un projet → choisir la **branche source** → le dépôt est cloné côté serveur.
 4. Si `.formatter.yml` est absent, un assistant le crée et le commite ; sinon le formulaire est
    chargé avec le bon schéma et les valeurs déjà saisies lors des sessions précédentes.
 5. Éditer normalement. La barre de projet affiche `source → formatter` et le fichier généré.
 6. **Modifications** affiche le diff exact qui sera poussé ; **Pousser les changements** commite,
    pousse sur la branche de travail et propose le lien de création de merge request.
+7. **Partager** copie un lien qui rouvre le projet **à l'endroit exact où vous êtes** : même mode
+   de saisie, même onglet, même objet ouvert dans le mode visuel.
+
+### Partager un lien vers un projet
+
+Le bouton **Partager** de la barre de projet copie l'URL courante, par exemple :
+
+```
+https://formatter.example.com/edit/graph/git/gitlab-interne/infra/socle-k8s/-/main?node=servers%5B0%5D
+```
+
+À l'ouverture de ce lien :
+
+1. La forge du lien est sélectionnée automatiquement.
+2. Si la session Git est encore valide, le projet est cloné et chargé sans intervention ; sinon la
+   fenêtre de connexion s'affiche et l'ouverture reprend juste après l'authentification.
+3. Le formulaire est peuplé avec les valeurs du projet, puis la vue partagée est rejouée
+   (mode visuel ou formulaire, onglet, objet ouvert).
+
+Si le lien ne peut pas être honoré — forge inconnue du serveur, couche projets désactivée, projet
+inaccessible, connexion abandonnée — l'application reste sur l'accueil et affiche la raison dans la
+bannière d'avertissements : l'utilisateur peut immédiatement choisir un autre point de départ.
 
 ### Le fichier `.formatter.yml`
 
@@ -367,6 +475,44 @@ Le transport est du Server-Sent Events natif — aucune bibliothèque tierce n'e
 Un verrou abandonné (onglet fermé brutalement, machine en veille) est libéré automatiquement
 au bout de `FORMATTER_LOCK_TTL_MS`.
 
+**État de la connexion.** Le flux SSE se reconnecte tout seul ; une micro-coupure réparée en
+quelques secondes (recyclage d'un proxy, onglet remis au premier plan) passe donc sous silence.
+Un message d'alerte n'apparaît que si la reconnexion tarde plus de 6 secondes, et il est **levé
+dès le retour du flux** par un « Connexion temps réel rétablie » qui s'efface seul. Si le
+navigateur renonce (session expirée, réponse non-SSE), le message invite explicitement à
+recharger la page : personne ne reconnectera.
+
+**Les deux modes de saisie partagent les mêmes verrous.** La clé d'un verrou est le chemin de
+données complet du champ (`volumes.disk1.size`), produit par la même fonction en mode formulaire,
+sur les cartes du mode graphique et dans le tiroir d'édition d'un nœud. Un champ pris en mode
+graphique apparaît donc verrouillé pour quelqu'un qui édite le même projet en mode formulaire, et
+inversement. Les valeurs diffusées sont appliquées dans les deux vues.
+
+#### Brouillon partagé (structure)
+
+Un verrou porte sur un champ : il ne sait pas dire « un élément a été ajouté ». Le **document de
+valeurs complet** est donc lui aussi partagé, versionné par le salon :
+
+- toute modification de structure — nœud ou entrée ajouté, supprimé, renommé, dupliqué, élément de
+  tableau ajouté ou retiré — est publiée et **reconstruit la vue des autres participants**, dans les
+  deux modes indifféremment (une entrée ajoutée en mode formulaire apparaît comme un nœud chez qui
+  travaille en mode graphique) ;
+- un document qui ne change que des **valeurs** ne reconstruit rien chez les autres : les valeurs
+  passent déjà champ par champ, à la sortie du champ ;
+- ce que vous êtes en train de saisir n'est jamais écrasé : les champs que vous détenez sont
+  réappliqués après reconstruction, curseur compris, et le nœud ouvert comme le fil d'Ariane du mode
+  graphique sont rétablis par leur chemin ;
+- un **arrivant reprend le brouillon en cours** au lieu de repartir du contenu de la branche ;
+- le brouillon survit `FORMATTER_DRAFT_TTL_MS` (30 min par défaut) au départ du dernier participant :
+  recharger sa page ne perd pas un travail non publié. Il vit en mémoire, rien n'est écrit sur le
+  disque du serveur.
+
+> **Limites assumées :** la position des nœuds sur le canvas est propre à chaque poste et n'est pas
+> partagée (une reconstruction réorganise le canvas). En cas de changements de structure simultanés,
+> le dernier publié gagne — les verrous de champ ne couvrent pas la structure. Enfin, les valeurs
+> saisies dans le tiroir d'un nœud sont diffusées à la sortie de chaque champ, avant même le clic sur
+> « Appliquer ».
+
 > **Contrainte de déploiement :** la présence et les verrous sont conservés **en mémoire**.
 > Avec `replicaCount > 1`, il faut des sessions persistantes (sticky sessions) pour que les
 > utilisateurs d'un même projet atterrissent sur la même instance. `replicaCount: 1` (défaut) convient.
@@ -383,8 +529,31 @@ au bout de `FORMATTER_LOCK_TTL_MS`.
 - Les commandes Git sont exécutées via `execFile` (pas de shell), ce qui neutralise toute
   injection par un nom de branche ou de fichier.
 - Les messages d'erreur Git sont expurgés de tout élément ressemblant à un identifiant avant
-  d'atteindre les logs ou l'interface.
+  d'atteindre les logs ou l'interface (voir [Expurgation des identifiants](#expurgation-des-identifiants)).
 - Une réponse `401` de la forge invalide la session et rouvre la fenêtre de connexion.
+
+### Expurgation des identifiants
+
+Node recopie **la ligne de commande complète** dans le message d'erreur d'une commande échouée
+(`execSync` / `execFileSync`). Une commande construite avec une URL authentifiée
+(`https://oauth2:TOKEN@host`) ou un en-tête `Authorization` exposerait donc le secret dans les logs
+serveur **et dans la réponse JSON affichée par l'interface** (« Erreur de Pull : … »).
+
+Le module `lib/git-secrets.js` centralise le nettoyage et est appliqué à tous les chemins Git
+(couche projets, `/api/config`, `/api/form`, `/api/branches`, `/api/sync/pull`, `/api/sync/commit`) :
+
+- `redactSecrets(message, secrets)` retire les secrets exacts fournis à la commande, les
+  identifiants présents dans une URL (`https://…@host` → `https://***@host`), les en-têtes
+  `Authorization: Basic|Bearer …` et les formats de jetons connus (`glpat-*`, `ghp_*`,
+  `github_pat_*`) ;
+- `redactGitError(error, secrets)` assainit `message`, `stack`, `cmd`, `stdout` et `stderr` d'une
+  erreur de commande Git avant toute propagation ;
+- `maskGitUrl(url)` masque les identifiants d'une URL destinée aux logs ou à un libellé affiché
+  (le champ `source` renvoyé par `/api/config` est masqué à ce titre).
+
+> **Règle à respecter pour toute évolution :** un message issu d'une commande Git ne doit jamais
+> être journalisé ni renvoyé au client sans passer par ces fonctions. Côté serveur, les commandes
+> Git de `server.js` passent par le wrapper `gitExec()` qui applique `redactGitError()`.
 
 ### Points d'entrée API ajoutés
 
@@ -401,8 +570,9 @@ au bout de `FORMATTER_LOCK_TTL_MS`.
 | `POST` | `/api/git/setup` | Crée et commite `.formatter.yml` |
 | `POST` | `/api/git/diff` | Aperçu des modifications, sans commit |
 | `POST` | `/api/git/push` | Commit + push sur la branche de travail |
-| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, publications |
+| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, brouillon partagé, publications |
 | `POST` | `/api/rt/lock` · `/api/rt/unlock` | Verrouillage et libération d'un champ |
+| `POST` | `/api/rt/document` | Publication du brouillon partagé (document complet, structure incluse) |
 
 > **Limite connue :** pour un schéma multi-documents (onglets YAML), la publication porte sur
 > l'onglet actif, comme la synchronisation Git historique.
@@ -1067,6 +1237,7 @@ helm install my-form ./helm \
 | `app.gitProviders.workBranch` | Branche de travail recevant les éditions | `formatter` |
 | `app.gitProviders.manifestPath` | Nom du fichier de configuration projet | `.formatter.yml` |
 | `app.gitProviders.lockTtlMs` | Expiration d'un verrou de champ abandonné (ms) | `120000` |
+| `app.gitProviders.draftTtlMs` | Conservation d'un brouillon partagé après le départ du dernier participant (ms) | `1800000` |
 | `app.gitProviders.gitTimeoutMs` | Délai maximal d'une commande Git (ms) | `120000` |
 | `app.gitProviders.httpTimeoutMs` | Délai maximal des appels à l'API de la forge (ms) | `30000` |
 | `extraEnv` | Variables d'environnement supplémentaires (format env K8s) | `[]` |
@@ -1267,6 +1438,25 @@ Si le schéma interrogé est un multi-document (multi-doc), l'API renvoie un tab
 ]
 ```
 
+### Lister les schémas déclarés (`GET /api/configs`)
+
+Renvoie la liste des schémas servis par l'instance **sans en charger aucun** : ni clonage du dépôt
+de schémas, ni appel distant. C'est ce que consomme l'écran d'accueil pour proposer ses départs sans
+projet déclaré.
+
+**Réponse (MIME `application/json`) :**
+```json
+{
+  "success": true,
+  "configs": [
+    { "id": "app-infra", "name": "Infrastructure", "description": "", "sourceType": "git" },
+    { "id": "app-k8s", "name": "Kubernetes", "description": "", "sourceType": "local" }
+  ]
+}
+```
+
+Chaque `id` s'utilise directement dans une adresse d'édition : `/edit/graph/local/app-infra`.
+
 ---
 
 ## 📁 Structure du projet
@@ -1295,11 +1485,26 @@ formatter/
 ├── k8s/
 │   └── deployment.yaml       # Manifestes K8s bruts (alternative à Helm)
 ├── lib/
-│   └── parser.js             # Parseur Terraform HCL
+│   ├── parser.js             # Parseur Terraform HCL
+│   ├── configs.js            # Schémas déclarés par l'instance
+│   ├── providers-config.js   # Forges Git déclarées (lecture seule)
+│   ├── session.js            # Session Git chiffrée (cookie httpOnly)
+│   ├── workspace.js          # Copies de travail des projets
+│   ├── manifest.js           # Lecture / écriture de .formatter.yml
+│   ├── realtime.js           # Présence, verrous, brouillon partagé
+│   ├── git-providers/        # Implémentations par forge (GitLab)
+│   └── routes/git-routes.js  # Routes de la couche projets
 ├── public/                   # Frontend (Vanilla JS)
 │   ├── index.html
-│   ├── app.js
+│   ├── app.js                # Formulaire, sortie live, écrans
+│   ├── app-router.js         # Routeur d'URL (une adresse par écran)
+│   ├── graph-engine.js       # Mode graphique (canvas)
+│   ├── projects.js           # Couche projets Git + bloc Git de l'accueil
+│   ├── realtime-client.js    # Collaboration temps réel
 │   ├── style.css
+│   ├── graph-styles.css
+│   ├── projects.css
+│   ├── home.css              # Écran d'accueil
 │   └── lib/                  # Dépendances front (Prism.js, js-yaml)
 ├── server.js                 # Backend Express.js
 ├── Dockerfile
