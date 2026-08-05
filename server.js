@@ -3,12 +3,24 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const yaml = require('js-yaml');
-const https = require('https');
-const http = require('http');
 const crypto = require('crypto');
-const { HttpsProxyAgent } = require('https-proxy-agent');
 const parser = require('./lib/parser');
 const schemaValidator = require('./lib/schema_validator');
+const httpClient = require('./lib/http-client');
+const gitRoutes = require('./lib/routes/git-routes');
+const providersConfig = require('./lib/providers-config');
+const sessionLib = require('./lib/session');
+const {
+  CONFIG_SOURCE,
+  CONFIG_PATH,
+  GIT_REPO_URL_RAW,
+  GIT_TOKEN,
+  GIT_BRANCH,
+  GIT_CONFIG_PATH,
+  URL_ADDRESS,
+  URL_IGNORE_SSL,
+  getConfigsList
+} = require('./lib/configs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -16,149 +28,9 @@ const PORT = process.env.PORT || 3000;
 // version remains the useful fallback for local execution outside Docker.
 const APP_VERSION = process.env.APP_VERSION || require('./package.json').version;
 
-// Configuration sources (Server Defaults)
-const CONFIG_SOURCE = process.env.CONFIG_SOURCE || 'local'; // 'local', 'git', or 'url'
-const CONFIG_PATH = process.env.CONFIG_PATH || path.join(__dirname, 'examples', 'schema.yaml');
-
-// Git settings (Server Defaults)
-const GIT_REPO_URL_RAW = process.env.GIT_REPO_URL;
-const GIT_TOKEN = process.env.GIT_TOKEN || '';
-const GIT_BRANCH = process.env.GIT_BRANCH || 'main';
-const GIT_CONFIG_PATH = process.env.GIT_CONFIG_PATH || 'variables.tf';
-
-// URL settings (Server Defaults)
-const URL_ADDRESS = process.env.URL_ADDRESS || '';
-const URL_IGNORE_SSL = process.env.URL_IGNORE_SSL === 'true';
-
-// Multi-configuration environment variables
-const CONFIGS_JSON = process.env.CONFIGS_JSON;
-const CONFIGS_FILE = process.env.CONFIGS_FILE;
-const CONFIGS_DIR = process.env.CONFIGS_DIR;
-
-function getConfigsList() {
-  let list = [];
-
-  // 1. Check CONFIGS_JSON
-  if (CONFIGS_JSON) {
-    try {
-      const parsed = JSON.parse(CONFIGS_JSON);
-      if (Array.isArray(parsed)) {
-        list = parsed;
-      } else if (parsed && typeof parsed === 'object') {
-        if (Array.isArray(parsed.configs)) {
-          list = parsed.configs;
-        } else {
-          list = Object.entries(parsed).map(([id, conf]) => ({ id, ...conf }));
-        }
-      }
-    } catch (e) {
-      console.error('[MultiConfig] Failed to parse CONFIGS_JSON:', e.message);
-    }
-  }
-
-  // 2. Check CONFIGS_FILE
-  if (list.length === 0 && CONFIGS_FILE && fs.existsSync(CONFIGS_FILE)) {
-    try {
-      const fileContent = fs.readFileSync(CONFIGS_FILE, 'utf8');
-      let parsed;
-      if (CONFIGS_FILE.endsWith('.yaml') || CONFIGS_FILE.endsWith('.yml')) {
-        parsed = yaml.load(fileContent);
-      } else {
-        parsed = JSON.parse(fileContent);
-      }
-      if (Array.isArray(parsed)) {
-        list = parsed;
-      } else if (parsed && typeof parsed === 'object') {
-        if (Array.isArray(parsed.configs)) {
-          list = parsed.configs;
-        } else {
-          list = Object.entries(parsed).map(([id, conf]) => ({ id, ...conf }));
-        }
-      }
-    } catch (e) {
-      console.error('[MultiConfig] Failed to parse CONFIGS_FILE:', e.message);
-    }
-  }
-
-  // 3. Check CONFIGS_DIR or directory fallback
-  let dirToScan = CONFIGS_DIR;
-  if (!list.length && !dirToScan && CONFIG_SOURCE === 'local' && CONFIG_PATH) {
-    try {
-      const stats = fs.statSync(CONFIG_PATH);
-      if (stats.isDirectory()) {
-        dirToScan = CONFIG_PATH;
-      }
-    } catch (e) {
-      // Ignore
-    }
-  }
-
-  if (!list.length && dirToScan && fs.existsSync(dirToScan)) {
-    try {
-      const files = fs.readdirSync(dirToScan);
-      const supportedExtensions = ['.yaml', '.yml', '.json', '.tf'];
-      for (const file of files) {
-        const ext = path.extname(file).toLowerCase();
-        if (supportedExtensions.includes(ext)) {
-          const id = path.basename(file, ext);
-          list.push({
-            id: id,
-            name: id.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
-            sourceType: 'local',
-            localPath: path.join(dirToScan, file)
-          });
-        }
-      }
-    } catch (e) {
-      console.error('[MultiConfig] Failed to scan CONFIGS_DIR:', e.message);
-    }
-  }
-
-  // 4. Fallback to the single default config
-  if (list.length === 0) {
-    list.push({
-      id: 'default',
-      name: 'Configuration principale',
-      sourceType: CONFIG_SOURCE,
-      localPath: CONFIG_PATH,
-      gitRepoUrl: GIT_REPO_URL_RAW,
-      gitBranch: GIT_BRANCH,
-      gitToken: GIT_TOKEN,
-      gitConfigPath: GIT_CONFIG_PATH,
-      url: URL_ADDRESS,
-      urlIgnoreSsl: URL_IGNORE_SSL
-    });
-  }
-
-  // Ensure each item has a unique id and name
-  return list.map((item, index) => {
-    const id = item.id || `config-${index}`;
-    const name = item.name || id;
-    return {
-      ...item,
-      id,
-      name
-    };
-  });
-}
 
 // In-memory locks to serialize concurrent git syncs for the same repo+branch
-const activeSyncs = new Map();
-
-async function acquireLock(hash) {
-  while (activeSyncs.has(hash)) {
-    await activeSyncs.get(hash);
-  }
-  let resolveLock;
-  const lockPromise = new Promise(resolve => {
-    resolveLock = resolve;
-  });
-  activeSyncs.set(hash, lockPromise);
-  return () => {
-    activeSyncs.delete(hash);
-    resolveLock();
-  };
-}
+const { acquire: acquireLock } = require('./lib/locks');
 
 // Mask token in URLs for safe logging
 function maskGitUrl(url) {
@@ -214,56 +86,16 @@ async function syncGitRepoDynamic(repoUrl, branch, token, forceRefresh) {
 }
 
 // Fetch content from an HTTP/HTTPS URL with SSL bypass and proxy support
-function fetchUrlContent(urlStr, ignoreSsl = false, customHeaders = {}) {
-  return new Promise((resolve, reject) => {
-    const parsedUrl = new URL(urlStr);
-    const isHttps = parsedUrl.protocol === 'https:';
-    const httpModule = isHttps ? https : http;
-
-    const options = {
-      method: 'GET',
-      headers: {
-        'User-Agent': 'ConfigFormGenerator/1.0',
-        'Accept': 'text/plain, application/json, text/yaml, */*',
-        ...customHeaders
-      }
-    };
-
-    // Handle SSL ignore
-    if (isHttps && ignoreSsl) {
-      options.agent = new https.Agent({ rejectUnauthorized: false });
-    }
-
-    // Handle Proxying
-    const proxy = process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
-    if (proxy) {
-      console.log(`[Proxy] Routing request to ${urlStr} through proxy: ${proxy}`);
-      options.agent = new HttpsProxyAgent(proxy, {
-        rejectUnauthorized: isHttps ? !ignoreSsl : undefined
-      });
-    }
-
-    const req = httpModule.request(urlStr, options, (res) => {
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        return reject(new Error(`Failed to load URL: HTTP status ${res.statusCode}`));
-      }
-
-      let data = '';
-      res.on('data', (chunk) => {
-        data += chunk;
-      });
-
-      res.on('end', () => {
-        resolve(data);
-      });
-    });
-
-    req.on('error', (err) => {
-      reject(err);
-    });
-
-    req.end();
+async function fetchUrlContent(urlStr, ignoreSsl = false, customHeaders = {}) {
+  const res = await httpClient.request(urlStr, {
+    headers: { 'Accept': 'text/plain, application/json, text/yaml, */*', ...customHeaders },
+    ignoreSsl
   });
+
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Failed to load URL: HTTP status ${res.status}`);
+  }
+  return res.body;
 }
 
 function parseYamlDocs(fileContent) {
@@ -433,12 +265,16 @@ async function loadSchemaData({ sourceType, localPath, gitRepoUrl, gitBranch, gi
   };
 }
 
-// Add JSON body parser middleware
-app.use(express.json());
+// Add JSON body parser middleware. The limit accommodates generated
+// configuration files pushed back to a project repository.
+app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '5mb' }));
 
 // Serve static assets from public folder
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/lib/fontawesome', express.static(path.join(__dirname, 'node_modules', '@fortawesome', 'fontawesome-free')));
+
+// Git project layer: authentication, project browsing, workspaces, real-time
+app.use('/api', gitRoutes);
 
 // Initial Sync at startup for all Git configurations
 try {
@@ -1400,6 +1236,26 @@ app.listen(PORT, () => {
     });
   } catch (e) {
     console.log(` Error listing configurations: ${e.message}`);
+  }
+
+  try {
+    const providers = providersConfig.getProviders();
+    if (providers.length === 0) {
+      console.log(` Gestion de projets Git : désactivée (GIT_PROVIDERS_JSON / GIT_PROVIDERS_FILE non défini)`);
+    } else {
+      console.log(` Gestion de projets Git : ${providers.length} forge(s), branche de travail « ${providersConfig.WORK_BRANCH} »`);
+      providers.forEach(provider => {
+        const groups = provider.roots.filter(root => root.type === 'group').length;
+        const projects = provider.roots.length - groups;
+        console.log(`  - [${provider.id}] ${provider.name} (${provider.type}) → ${provider.baseUrl}`);
+        console.log(`    Racines : ${groups} groupe(s), ${projects} projet(s)`);
+      });
+      if (sessionLib.isUsingEphemeralKey()) {
+        console.log(`  ⚠ SESSION_SECRET non défini : définissez-le pour conserver les sessions entre redémarrages.`);
+      }
+    }
+  } catch (e) {
+    console.log(` Error listing Git providers: ${e.message}`);
   }
   console.log(`===================================================`);
 });
