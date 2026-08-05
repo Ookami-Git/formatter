@@ -155,6 +155,9 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 
 > La couche projets reste **masquée dans l'interface** tant que `GIT_PROVIDERS_JSON` ou `GIT_PROVIDERS_FILE` n'est pas défini : le comportement historique de l'application est inchangé.
 
+> En Kubernetes, ces variables n'ont pas à être écrites à la main : le chart Helm les dérive
+> de `app.gitProviders` et génère lui-même `SESSION_SECRET` ([détails](#activer-la-couche-projets-git-appgitproviders)).
+
 ### 🔐 Authentification Git (repos privés)
 
 Le token est **séparé de l'URL** pour permettre un stockage sécurisé :
@@ -298,7 +301,12 @@ exactement comme avant et le bouton *Projets* reste masqué.
 ```
 
 2. Définir `SESSION_SECRET` (32 caractères aléatoires ou plus) pour que les sessions survivent aux redémarrages.
+   En Helm, ce point est automatique : la clé est générée à l'installation et réutilisée aux upgrades.
 3. C'est tout. **Aucun jeton de service n'est nécessaire** : l'arborescence est lue avec les droits de chaque utilisateur, qui ne voit donc que ce à quoi il a accès.
+
+> ⚠️ La déclaration des forges est lue **une seule fois au démarrage**. Après modification,
+> redémarrez le processus (ou les pods) pour qu'elle soit prise en compte. Le chart Helm
+> s'en charge automatiquement lorsque la déclaration est portée par `app.gitProviders.providers`.
 
 Format des racines : un objet `{ "type": "group" | "project", "id": "<id numérique ou chemin>" }`,
 ou le raccourci `"group:<id>"` / `"project:<id>"`. Une racine `group` affiche l'arborescence
@@ -928,6 +936,66 @@ app:
 # Vous pouvez alors monter votre ConfigMap/Secret contenant vos schémas dans /app/config.
 ```
 
+#### Activer la couche projets Git (`app.gitProviders`)
+
+Déclarez vos forges directement dans les values : le chart crée le ConfigMap, le monte,
+et renseigne toutes les variables d'environnement de la couche projets.
+
+```yaml
+app:
+  gitProviders:
+    enabled: true
+    providers:
+      - id: gitlab-interne
+        name: GitLab Interne
+        type: gitlab
+        baseUrl: https://gitlab.example.com
+        # Passez à false si le grant OAuth password est désactivé ou la 2FA imposée :
+        # la connexion se fera alors uniquement par jeton personnel.
+        allowPasswordLogin: true
+        roots:
+          - group:1234
+          - { type: group, id: plateforme/applications }
+          - { type: project, id: infra/socle-k8s, name: Socle K8s }
+```
+
+**Clé de session** — `SESSION_SECRET` n'a pas à être fournie. Par défaut le chart
+génère une clé aléatoire de 48 caractères à la première installation, la stocke dans
+le Secret `<release>-session`, puis **la relit à chaque `helm upgrade`** pour ne pas
+invalider les sessions Git en cours.
+
+Trois modes sont disponibles :
+
+```yaml
+app:
+  gitProviders:
+    session:
+      secret: ""                    # (défaut) généré par le chart, stable entre upgrades
+      # secret: "ma-cle-explicite"  # valeur imposée, stockée dans le Secret du chart
+      # existingSecret:             # Secret que vous gérez vous-même (prioritaire)
+      #   name: formatter-session
+      #   key: SESSION_SECRET
+```
+
+> ⚠️ **En GitOps** (ArgoCD, Flux), le chart est rendu **hors du cluster** : la relecture
+> du Secret existant est impossible et une nouvelle clé serait générée à chaque
+> synchronisation, déconnectant les utilisateurs. Dans ce cas, utilisez `existingSecret`
+> (ou `secret`) plutôt que la génération automatique.
+
+Pour une déclaration gérée hors du chart (ConfigMap existant, monté depuis un autre outil) :
+
+```yaml
+app:
+  gitProviders:
+    enabled: true
+    existingConfigMap:
+      name: mes-forges-gitlab
+      key: providers.yml    # .yml/.yaml → YAML ; .json → JSON
+```
+
+Dans ce mode, le chart ne voit pas les changements du ConfigMap : après modification,
+relancez les pods (`kubectl rollout restart deploy/<release>-formatter`).
+
 #### Exemples de commandes d'installation
 
 ```bash
@@ -949,6 +1017,17 @@ helm install my-form ./helm \
   --set "ingress.hosts[0].host=formatter.example.com" \
   --set "ingress.hosts[0].paths[0].path=/" \
   --set "ingress.hosts[0].paths[0].pathType=Prefix"
+
+# Avec la couche projets Git (forge déclarée dans un fichier de values dédié)
+helm install my-form ./helm -f my-providers.yaml
+
+# Ou en ligne de commande, pour une forge et une racine unique
+helm install my-form ./helm \
+  --set app.gitProviders.enabled=true \
+  --set "app.gitProviders.providers[0].id=gitlab-interne" \
+  --set "app.gitProviders.providers[0].name=GitLab Interne" \
+  --set "app.gitProviders.providers[0].baseUrl=https://gitlab.example.com" \
+  --set "app.gitProviders.providers[0].roots[0]=group:1234"
 ```
 
 #### Paramètres Helm
@@ -976,6 +1055,23 @@ helm install my-form ./helm \
 | `app.configs[].git.configPath` | Chemin du fichier dans le dépôt Git | `variables.tf` |
 | `app.configs[].git.token` | Token Git (crée un Secret automatiquement) | `""` |
 | `app.configs[].git.existingTokenSecret` | Secret existant contenant `GIT_TOKEN` | `""` |
+| `app.gitProviders.enabled` | Activer la couche projets Git | `false` |
+| `app.gitProviders.providers` | Déclaration des forges et de leurs racines (rendue dans un ConfigMap) | `[]` |
+| `app.gitProviders.existingConfigMap.name` | ConfigMap existant portant la déclaration | `""` |
+| `app.gitProviders.existingConfigMap.key` | Clé du fichier dans ce ConfigMap | `providers.yml` |
+| `app.gitProviders.session.secret` | Clé de chiffrement des sessions. Vide → générée par le chart et réutilisée aux upgrades | `""` |
+| `app.gitProviders.session.existingSecret.name` | Secret existant portant la clé (prioritaire) | `""` |
+| `app.gitProviders.session.existingSecret.key` | Clé dans ce Secret | `SESSION_SECRET` |
+| `app.gitProviders.session.ttlHours` | Durée de vie d'une session Git (heures) | `8` |
+| `app.gitProviders.session.cookieSecure` | Attribut `Secure` du cookie : `auto` \| `true` \| `false` | `auto` |
+| `app.gitProviders.workBranch` | Branche de travail recevant les éditions | `formatter` |
+| `app.gitProviders.manifestPath` | Nom du fichier de configuration projet | `.formatter.yml` |
+| `app.gitProviders.lockTtlMs` | Expiration d'un verrou de champ abandonné (ms) | `120000` |
+| `app.gitProviders.gitTimeoutMs` | Délai maximal d'une commande Git (ms) | `120000` |
+| `app.gitProviders.httpTimeoutMs` | Délai maximal des appels à l'API de la forge (ms) | `30000` |
+| `extraEnv` | Variables d'environnement supplémentaires (format env K8s) | `[]` |
+| `extraVolumes` | Volumes supplémentaires | `[]` |
+| `extraVolumeMounts` | Montages supplémentaires | `[]` |
 | `service.type` | Type de service K8s | `ClusterIP` |
 | `service.port` | Port du service | `80` |
 | `ingress.enabled` | Activer l'Ingress | `false` |
@@ -1189,9 +1285,13 @@ formatter/
 │   └── templates/
 │       ├── _helpers.tpl
 │       ├── configmap.yaml
+│       ├── configmap-providers.yaml  # Déclaration des forges (couche projets)
+│       ├── secret.yaml
+│       ├── secret-session.yaml       # SESSION_SECRET (généré si non fourni)
 │       ├── deployment.yaml
 │       ├── ingress.yaml
-│       └── service.yaml
+│       ├── service.yaml
+│       └── NOTES.txt
 ├── k8s/
 │   └── deployment.yaml       # Manifestes K8s bruts (alternative à Helm)
 ├── lib/

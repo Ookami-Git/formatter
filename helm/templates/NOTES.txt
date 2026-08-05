@@ -1,0 +1,45 @@
+{{ .Chart.Name }} {{ .Chart.AppVersion }} est déployé ({{ .Release.Name }}).
+
+Accès à l'application :
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "formatter.fullname" . }} 8080:{{ .Values.service.port }}
+  puis http://localhost:8080
+{{- end }}
+
+{{- if include "formatter.projectsEnabled" . }}
+
+Couche projets Git : activée.
+  Forges déclarées via le ConfigMap « {{ include "formatter.providersConfigMapName" . }} » (clé {{ include "formatter.providersKey" . }}).
+  Branche de travail : {{ .Values.app.gitProviders.workBranch | default "formatter" }}
+{{- if .Values.app.gitProviders.session.existingSecret.name }}
+  Clé de session : Secret existant « {{ .Values.app.gitProviders.session.existingSecret.name }} ».
+{{- else if .Values.app.gitProviders.session.secret }}
+  Clé de session : valeur fournie dans les values, stockée dans « {{ include "formatter.sessionSecretName" . }} ».
+{{- else }}
+  Clé de session : générée par le chart dans « {{ include "formatter.sessionSecretName" . }} »
+  et reprise telle quelle aux prochains upgrades. En GitOps (rendu hors cluster),
+  renseignez plutôt app.gitProviders.session.existingSecret pour qu'elle reste stable.
+{{- end }}
+{{- if .Values.app.gitProviders.existingConfigMap.name }}
+
+  ⚠️ La déclaration des forges est lue une seule fois au démarrage. Comme elle vient
+  d'un ConfigMap externe, le chart ne peut pas détecter ses changements : après
+  modification, relancez les pods.
+    kubectl rollout restart -n {{ .Release.Namespace }} deploy/{{ include "formatter.fullname" . }}
+{{- end }}
+{{- if gt (int .Values.replicaCount) 1 }}
+
+  ⚠️ {{ .Values.replicaCount }} réplicas : la présence et les verrous de champs sont tenus en
+  mémoire par pod. Activez l'affinité de session sur l'Ingress pour que les
+  utilisateurs d'un même projet soient servis par le même pod.
+{{- end }}
+{{- else }}
+
+Couche projets Git : désactivée (le bouton « Projets » reste masqué).
+  Pour l'activer, déclarez vos forges dans app.gitProviders.providers et passez
+  app.gitProviders.enabled à true.
+{{- end }}

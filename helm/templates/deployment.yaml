@@ -11,7 +11,14 @@ spec:
       {{- include "formatter.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
+      {{- $annotations := .Values.podAnnotations | default dict }}
+      {{- if and (include "formatter.projectsEnabled" .) .Values.app.gitProviders.providers (not .Values.app.gitProviders.existingConfigMap.name) }}
+      {{- /* La déclaration des forges est lue une seule fois au démarrage :
+             ce checksum force un redéploiement dès qu'elle change. */}}
+      {{- $checksum := include (print $.Template.BasePath "/configmap-providers.yaml") . | sha256sum }}
+      {{- $annotations = merge (dict "checksum/git-providers" $checksum) $annotations }}
+      {{- end }}
+      {{- with $annotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -92,6 +99,35 @@ spec:
             {{- end }}
             {{- end }}
 
+            {{- if include "formatter.projectsEnabled" . }}
+            {{- $gp := .Values.app.gitProviders }}
+            - name: GIT_PROVIDERS_FILE
+              value: {{ printf "/app/providers/%s" (include "formatter.providersKey" .) | quote }}
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "formatter.sessionSecretName" . }}
+                  key: {{ include "formatter.sessionSecretKey" . }}
+            - name: SESSION_TTL_HOURS
+              value: {{ $gp.session.ttlHours | default 8 | quote }}
+            - name: COOKIE_SECURE
+              value: {{ $gp.session.cookieSecure | default "auto" | quote }}
+            - name: FORMATTER_WORK_BRANCH
+              value: {{ $gp.workBranch | default "formatter" | quote }}
+            - name: FORMATTER_MANIFEST_PATH
+              value: {{ $gp.manifestPath | default ".formatter.yml" | quote }}
+            - name: FORMATTER_LOCK_TTL_MS
+              value: {{ $gp.lockTtlMs | default 120000 | quote }}
+            - name: GIT_TIMEOUT_MS
+              value: {{ $gp.gitTimeoutMs | default 120000 | quote }}
+            - name: HTTP_CLIENT_TIMEOUT_MS
+              value: {{ $gp.httpTimeoutMs | default 30000 | quote }}
+            {{- end }}
+
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+
           {{- with .Values.livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}
@@ -128,6 +164,16 @@ spec:
             {{- end }}
             {{- end }}
 
+            {{- if include "formatter.projectsEnabled" . }}
+            - name: git-providers-volume
+              mountPath: /app/providers
+              readOnly: true
+            {{- end }}
+
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+
       volumes:
         - name: git-repos-volume
           emptyDir: {}
@@ -148,6 +194,16 @@ spec:
           secret:
             secretName: {{ .secret.name }}
         {{- end }}
+        {{- end }}
+
+        {{- if include "formatter.projectsEnabled" . }}
+        - name: git-providers-volume
+          configMap:
+            name: {{ include "formatter.providersConfigMapName" . }}
+        {{- end }}
+
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
         {{- end }}
 
       {{- with .Values.nodeSelector }}

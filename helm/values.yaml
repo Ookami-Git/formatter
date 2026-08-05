@@ -1,4 +1,8 @@
-# -- Nombre de réplicas du pod
+# -- Nombre de réplicas du pod.
+#    Note : avec la couche projets Git, la présence et les verrous de champs sont
+#    tenus en mémoire par pod. Au-delà d'un réplica, prévoyez une affinité de
+#    session sur l'Ingress, sinon deux utilisateurs peuvent tomber sur des pods
+#    différents et ne pas se voir.
 replicaCount: 1
 
 image:
@@ -72,6 +76,77 @@ app:
         token: ""
         existingTokenSecret: ""
 
+  # ──────────────────────────────────────────────
+  # Couche projets Git (optionnelle)
+  # ──────────────────────────────────────────────
+  # Permet à l'utilisateur de parcourir des groupes/projets GitLab, d'ouvrir un
+  # projet et de publier sur une branche de travail dédiée. Désactivée par
+  # défaut : le bouton « Projets » reste alors masqué dans l'interface.
+  gitProviders:
+    # -- Activer la couche projets. Requiert `providers` ou `existingConfigMap`.
+    enabled: false
+
+    # -- Déclaration des forges et de leurs racines (groupes / projets).
+    #    Rendue dans un ConfigMap monté et exposée via GIT_PROVIDERS_FILE.
+    #    `id` numérique ou chemin complet ; racines sous forme d'objet
+    #    { type: group|project, id: ... } ou de raccourci "group:<id>".
+    providers: []
+    #  - id: gitlab-interne
+    #    name: GitLab Interne
+    #    type: gitlab
+    #    baseUrl: https://gitlab.example.com
+    #    ignoreSsl: false
+    #    # Passez à false si le grant OAuth password est désactivé ou si la 2FA
+    #    # est imposée : la connexion se fera alors par jeton personnel.
+    #    allowPasswordLogin: true
+    #    roots:
+    #      - group:1234
+    #      - { type: group, id: plateforme/applications }
+    #      - { type: project, id: infra/socle-k8s, name: Socle K8s }
+
+    # -- ConfigMap existant contenant la déclaration (alternative à `providers`).
+    #    La clé doit se terminer par .yml/.yaml (YAML) ou .json (JSON).
+    existingConfigMap:
+      name: ""
+      key: providers.yml
+
+    session:
+      # -- Clé de chiffrement des sessions Git (AES-256-GCM).
+      #    Laissée vide, le chart génère une clé aléatoire à la première
+      #    installation et la réutilise ensuite : les sessions survivent aux
+      #    `helm upgrade` sans que la clé n'apparaisse dans vos values.
+      #    ⚠️ En GitOps (ArgoCD/Flux, qui rendent le chart hors cluster), la
+      #    relecture du Secret existant est impossible : renseignez alors
+      #    `existingSecret` ou `secret` pour éviter une clé changeant à chaque
+      #    synchronisation.
+      secret: ""
+
+      # -- Secret existant contenant la clé (prioritaire sur `secret`).
+      existingSecret:
+        name: ""
+        key: SESSION_SECRET
+
+      # -- Durée de vie d'une session Git, en heures
+      ttlHours: 8
+
+      # -- Attribut Secure du cookie : auto | true | false
+      cookieSecure: auto
+
+    # -- Branche de travail sur laquelle atterrissent toutes les éditions
+    workBranch: formatter
+
+    # -- Nom du fichier de configuration projet, commité à la racine du dépôt
+    manifestPath: .formatter.yml
+
+    # -- Expiration d'un verrou de champ abandonné (ms)
+    lockTtlMs: 120000
+
+    # -- Délai maximal d'une commande Git (ms)
+    gitTimeoutMs: 120000
+
+    # -- Délai maximal des appels à l'API de la forge (ms)
+    httpTimeoutMs: 30000
+
 # ──────────────────────────────────────────────
 # Kubernetes Resources
 # ──────────────────────────────────────────────
@@ -105,6 +180,24 @@ resources:
   requests:
     cpu: 50m
     memory: 128Mi
+
+# -- Variables d'environnement supplémentaires (format env Kubernetes)
+extraEnv: []
+#  - name: HTTPS_PROXY
+#    value: http://proxy.example.com:3128
+#  - name: JSON_BODY_LIMIT
+#    value: "10mb"
+
+# -- Volumes supplémentaires
+extraVolumes: []
+#  - name: schemas-vol
+#    configMap:
+#      name: my-existing-schemas
+
+# -- Montages supplémentaires
+extraVolumeMounts: []
+#  - name: schemas-vol
+#    mountPath: /app/config
 
 # -- Annotations du pod
 podAnnotations: {}
