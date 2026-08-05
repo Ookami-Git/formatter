@@ -18,6 +18,8 @@ Générateur de formulaire dynamique qui produit du **JSON**, **YAML** ou **HCL/
 - 🔀 **Formats de sortie** — JSON, YAML, HCL/tfvars en un clic
 - 📥 **Import** — Coller une configuration existante pour la modifier via le formulaire
 - 🔐 **Source Git privée** — Charger le schéma depuis un dépôt Git privé (GitHub/GitLab) via token
+- 🗃️ **Gestion de projets Git** — Parcourir les groupes/projets GitLab, ouvrir un projet et publier sur une branche de travail dédiée ([détails](#️-gestion-de-projets-git))
+- 👥 **Collaboration temps réel** — Bulles de présence et verrouillage des champs quand plusieurs personnes éditent le même projet
 - 🏗️ **Terraform natif** — Parse directement les fichiers `variables.tf` avec validation, types complexes, etc.
 - ✅ **Healthcheck** — Endpoint `/healthz` pour Kubernetes liveness/readiness probes
 - 📋 **Copier en 1 clic** — Bouton de copie dans le presse-papier
@@ -106,6 +108,9 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 
 | Élément | Rôle |
 |---|---|
+| **Projets** | Ouvre l’arborescence des projets Git (visible uniquement si la couche projets est configurée). |
+| Bulles de présence | Utilisateurs actuellement sur le même projet. |
+| Barre de projet | Projet ouvert, `branche source → branche de travail`, fichier généré, et le bouton **Pousser les changements**. |
 | Sélecteur **Configuration** | Change de schéma lorsque le mode multi-configurations est activé. |
 | Sélecteur **Branche** | Charge une autre branche quand la configuration utilise Git. |
 | **Recharger** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. |
@@ -131,6 +136,24 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 | `CONFIGS_JSON` | Liste des configurations au format JSON (mode multi-config) | — | Non |
 | `CONFIGS_FILE` | Chemin vers un fichier JSON/YAML listant les configurations | — | Non |
 | `CONFIGS_DIR` | Chemin vers un dossier à scanner pour enregistrer automatiquement tous les schémas présents | — | Non |
+| `JSON_BODY_LIMIT` | Taille maximale du corps JSON accepté par l'API | `5mb` | Non |
+
+### 🗃️ Gestion de projets Git (couche projets)
+
+| Variable | Description | Valeur par défaut | Requis |
+|---|---|---|---|
+| `GIT_PROVIDERS_JSON` | Déclaration JSON des forges Git et de leurs racines (groupes / projets) | — | Oui pour activer la couche projets |
+| `GIT_PROVIDERS_FILE` | Chemin d'un fichier JSON/YAML équivalent (typiquement une ConfigMap) | — | Non |
+| `SESSION_SECRET` | Clé de chiffrement des sessions Git (AES‑256‑GCM). Sans elle, une clé éphémère est générée au démarrage | — | Fortement recommandé |
+| `SESSION_TTL_HOURS` | Durée de vie d'une session Git | `8` | Non |
+| `COOKIE_SECURE` | Attribut `Secure` du cookie : `auto`, `true` ou `false` | `auto` | Non |
+| `FORMATTER_WORK_BRANCH` | Branche de travail sur laquelle atterrissent toutes les éditions | `formatter` | Non |
+| `FORMATTER_MANIFEST_PATH` | Nom du fichier de configuration projet | `.formatter.yml` | Non |
+| `FORMATTER_LOCK_TTL_MS` | Expiration d'un verrou de champ abandonné | `120000` | Non |
+| `GIT_TIMEOUT_MS` | Délai maximal d'une commande Git | `120000` | Non |
+| `HTTP_CLIENT_TIMEOUT_MS` | Délai maximal des appels à l'API de la forge | `30000` | Non |
+
+> La couche projets reste **masquée dans l'interface** tant que `GIT_PROVIDERS_JSON` ou `GIT_PROVIDERS_FILE` n'est pas défini : le comportement historique de l'application est inchangé.
 
 ### 🔐 Authentification Git (repos privés)
 
@@ -230,6 +253,151 @@ Une fois configuré, vous pouvez charger directement une configuration cible en 
 - `http://localhost:3000/?config=app-k8s`
 
 Le basculement dans l'interface met à jour l'URL dynamiquement sans rechargement de page, préservant une expérience Single Page Application (SPA).
+
+---
+
+## 🗃️ Gestion de projets Git
+
+Cette couche transforme l'application en poste de travail : au lieu de ressaisir une URL de dépôt,
+un jeton, une branche et un chemin de fichier à chaque édition, l'utilisateur **choisit un projet**
+et tout le reste est déduit du dépôt lui-même.
+
+Elle est **entièrement optionnelle** : sans `GIT_PROVIDERS_JSON`, l'application se comporte
+exactement comme avant et le bouton *Projets* reste masqué.
+
+### Principe
+
+| Élément | Rôle |
+|---|---|
+| **Forge** | Un serveur GitLab déclaré par l'administrateur, avec ses racines (groupes / projets). |
+| **Session** | Les identifiants Git de l'utilisateur, chiffrés dans un cookie `httpOnly`. Saisis une fois, valables 8 h. |
+| **Branche source** | Choisie à l'ouverture du projet. Elle sert au clonage et de cible de merge request — elle n'est jamais modifiée. |
+| **Branche de travail** | Toujours la même (`formatter`). Toutes les éditions y atterrissent. |
+| **`.formatter.yml`** | Commité dans le projet. Indique sur quel schéma il se base et où écrire le fichier généré. |
+
+### Parcours administrateur
+
+1. Déclarer les forges et les points d'entrée via `GIT_PROVIDERS_JSON` (ou une ConfigMap montée par `GIT_PROVIDERS_FILE`) :
+
+```json
+[
+  {
+    "id": "gitlab-interne",
+    "name": "GitLab Interne",
+    "type": "gitlab",
+    "baseUrl": "https://gitlab.example.com",
+    "ignoreSsl": false,
+    "allowPasswordLogin": true,
+    "roots": [
+      { "type": "group",   "id": "1234" },
+      { "type": "project", "id": "infra/socle-k8s" },
+      "group:plateforme/applications"
+    ]
+  }
+]
+```
+
+2. Définir `SESSION_SECRET` (32 caractères aléatoires ou plus) pour que les sessions survivent aux redémarrages.
+3. C'est tout. **Aucun jeton de service n'est nécessaire** : l'arborescence est lue avec les droits de chaque utilisateur, qui ne voit donc que ce à quoi il a accès.
+
+Format des racines : un objet `{ "type": "group" | "project", "id": "<id numérique ou chemin>" }`,
+ou le raccourci `"group:<id>"` / `"project:<id>"`. Une racine `group` affiche l'arborescence
+récursive (sous-groupes puis projets), une racine `project` ajoute directement le projet à la liste.
+
+> Une racine inaccessible n'empêche pas l'affichage : elle apparaît en jaune avec la cause,
+> ce qui permet de repérer un identifiant erroné sans consulter les logs.
+
+### Parcours utilisateur
+
+1. **Projets** → connexion à la forge : jeton d'accès personnel (portée `api`) ou identifiant / mot de passe.
+2. Parcourir l'arborescence ou rechercher un projet (recherche récursive dans les groupes déclarés).
+3. Cliquer sur un projet → choisir la **branche source** → le dépôt est cloné côté serveur.
+4. Si `.formatter.yml` est absent, un assistant le crée et le commite ; sinon le formulaire est
+   chargé avec le bon schéma et les valeurs déjà saisies lors des sessions précédentes.
+5. Éditer normalement. La barre de projet affiche `source → formatter` et le fichier généré.
+6. **Modifications** affiche le diff exact qui sera poussé ; **Pousser les changements** commite,
+   pousse sur la branche de travail et propose le lien de création de merge request.
+
+### Le fichier `.formatter.yml`
+
+Placé à la racine du dépôt projet, il rend le projet autonome :
+
+```yaml
+version: 1
+config:
+  id: socle-k8s          # identifiant d'une configuration déclarée dans l'application
+  ref: v2.3.0            # branche ou tag du dépôt de schéma (vide = branche par défaut)
+output:
+  path: envs/prod/values.yaml   # fichier généré, relatif à la racine du dépôt
+  format: yaml                  # optionnel : déduit de l'extension
+  keepEmpty: false              # conserver les valeurs vides dans la sortie
+state:
+  path: envs/prod/.formatter-values.yml   # valeurs du formulaire, rechargées à la réouverture
+git:
+  workBranch: formatter
+  commitMessage: "chore(formatter): mise à jour de la configuration"
+```
+
+Seuls `config.id` et `output.path` sont obligatoires ; tout le reste a une valeur par défaut.
+Les chemins sont validés : un chemin absolu ou contenant `..` est refusé.
+
+> **Rétrocompatibilité :** si aucun fichier d'état n'existe, l'ancien
+> `.formatter-abstract-values.yml` est relu, puis à défaut le fichier généré lui-même est
+> réimporté dans le formulaire.
+
+### Collaboration temps réel
+
+Quand plusieurs personnes ouvrent le même projet :
+
+- des **bulles de présence** apparaissent dans l'en-tête (avatar ou initiales, couleur stable par utilisateur) ;
+- le champ qu'une personne est en train d'éditer devient **verrouillé et en lecture seule** pour les
+  autres, avec un badge indiquant qui l'occupe ;
+- à la sortie du champ, la nouvelle valeur est **diffusée immédiatement** aux autres formulaires ;
+- une publication est signalée à tous les participants.
+
+Le transport est du Server-Sent Events natif — aucune bibliothèque tierce n'est ajoutée.
+Un verrou abandonné (onglet fermé brutalement, machine en veille) est libéré automatiquement
+au bout de `FORMATTER_LOCK_TTL_MS`.
+
+> **Contrainte de déploiement :** la présence et les verrous sont conservés **en mémoire**.
+> Avec `replicaCount > 1`, il faut des sessions persistantes (sticky sessions) pour que les
+> utilisateurs d'un même projet atterrissent sur la même instance. `replicaCount: 1` (défaut) convient.
+
+### Modèle de sécurité
+
+- Les identifiants sont chiffrés en **AES‑256‑GCM** et déposés dans un cookie
+  `HttpOnly; SameSite=Strict` (+ `Secure` derrière HTTPS) : ils ne sont **jamais** écrits sur le
+  disque du serveur, ni lisibles par un script de la page.
+- Le cookie est autoportant : il n'y a pas de table de sessions côté serveur, et le mécanisme
+  fonctionne avec plusieurs réplicas dès lors qu'elles partagent `SESSION_SECRET`.
+- Les commandes Git reçoivent les identifiants via `http.extraHeader` passé en argument : rien
+  n'est écrit dans `.git/config` et aucune URL authentifiée ne subsiste sur disque.
+- Les commandes Git sont exécutées via `execFile` (pas de shell), ce qui neutralise toute
+  injection par un nom de branche ou de fichier.
+- Les messages d'erreur Git sont expurgés de tout élément ressemblant à un identifiant avant
+  d'atteindre les logs ou l'interface.
+- Une réponse `401` de la forge invalide la session et rouvre la fenêtre de connexion.
+
+### Points d'entrée API ajoutés
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| `POST` | `/api/auth/login` | Ouvre une session (jeton ou identifiant/mot de passe) |
+| `GET` | `/api/auth/session` | État de la session courante |
+| `POST` | `/api/auth/logout` | Ferme la session |
+| `GET` | `/api/git/providers` | Forges déclarées par l'administrateur |
+| `GET` | `/api/git/tree` | Racines, ou enfants d'un groupe (`?group=`) |
+| `GET` | `/api/git/search` | Recherche récursive de projets (`?q=`) |
+| `GET` | `/api/git/branches` | Branches d'un projet |
+| `POST` | `/api/git/open` | Ouvre le workspace et renvoie manifeste + valeurs |
+| `POST` | `/api/git/setup` | Crée et commite `.formatter.yml` |
+| `POST` | `/api/git/diff` | Aperçu des modifications, sans commit |
+| `POST` | `/api/git/push` | Commit + push sur la branche de travail |
+| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, publications |
+| `POST` | `/api/rt/lock` · `/api/rt/unlock` | Verrouillage et libération d'un champ |
+
+> **Limite connue :** pour un schéma multi-documents (onglets YAML), la publication porte sur
+> l'onglet actif, comme la synchronisation Git historique.
 
 ---
 

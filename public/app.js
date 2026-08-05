@@ -236,7 +236,13 @@ function displayWarnings(warnings) {
 }
 
 // Load Config Schema from Backend API
-async function loadConfig(forceRefresh = false) {
+/**
+ * @param {boolean} forceRefresh Re-clone/re-fetch the schema source.
+ * @param {{configId?: string, branch?: string}|null} override Forces a schema
+ *        and a ref instead of reading them from the URL and localStorage.
+ *        Used when a Git project imposes its own schema via .formatter.yml.
+ */
+async function loadConfig(forceRefresh = false, override = null) {
   setLoadingState(true);
 
   if (elErrorView) {
@@ -278,10 +284,14 @@ async function loadConfig(forceRefresh = false) {
 
   try {
     const urlParams = new URLSearchParams(window.location.search);
-    const currentConfigId = urlParams.get('config') || '';
+    const currentConfigId = (override && override.configId)
+      ? override.configId
+      : (urlParams.get('config') || '');
 
     const branchKey = currentConfigId ? `active_git_branch_${currentConfigId}` : 'active_git_branch';
-    const savedBranch = localStorage.getItem(branchKey) || localStorage.getItem('active_git_branch');
+    const savedBranch = (override && override.branch !== undefined)
+      ? override.branch
+      : (localStorage.getItem(branchKey) || localStorage.getItem('active_git_branch'));
 
     let url = '/api/config?';
     if (forceRefresh) url += 'refresh=true&';

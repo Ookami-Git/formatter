@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="/style.css">
   <!-- Graph mode styling -->
   <link rel="stylesheet" href="/graph-styles.css">
+  <!-- Couche de gestion de projets Git -->
+  <link rel="stylesheet" href="/projects.css">
 
   <!-- Preload fonts from Google Fonts for premium typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -56,7 +58,17 @@
             </button>
           </div>
 
+          <!-- Bulles de présence : qui travaille sur le projet ouvert -->
+          <div id="presence-bar" class="presence-bar" style="display: none;" aria-live="polite"
+            title="Utilisateurs présents sur ce projet"></div>
+
           <div class="schema-control-group">
+            <button id="btn-projects" class="btn btn-secondary btn-sm" title="Parcourir les projets Git" style="display: none;">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+              </svg>
+              Projets
+            </button>
             <div id="config-selector-container" class="branch-selector-container" style="display: none;">
               <label for="select-config" class="branch-label">Configuration :</label>
               <select id="select-config" class="form-control select-sm"
@@ -86,6 +98,37 @@
         </div>
       </div>
     </header>
+
+    <!-- Barre de contexte du projet Git ouvert -->
+    <div id="project-bar" class="project-bar" style="display: none;">
+      <div class="project-bar-identity">
+        <svg class="project-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+        </svg>
+        <div class="project-bar-text">
+          <a id="project-bar-name" class="project-bar-name" href="#" target="_blank" rel="noopener"></a>
+          <span id="project-bar-meta" class="project-bar-meta"></span>
+        </div>
+      </div>
+      <div id="project-bar-status" class="project-bar-status" style="display: none;"></div>
+      <div class="project-bar-actions">
+        <button id="btn-project-diff" class="btn btn-secondary btn-sm" title="Voir ce qui sera poussé">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          Modifications
+        </button>
+        <button id="btn-project-push" class="btn btn-primary btn-push" title="Commiter et pousser sur la branche de travail">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
+          Pousser les changements
+        </button>
+        <button id="btn-project-close" class="btn btn-secondary btn-sm" title="Fermer le projet">✕</button>
+      </div>
+    </div>
 
     <!-- Bannière d'avertissements de syntaxe -->
     <div id="warnings-banner" class="warnings-banner" style="display: none;">
@@ -194,6 +237,154 @@
         
         <div id="git-sync-status"
           style="margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 0.8rem; line-height: 1.4; display: none;">
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ Couche de gestion de projets Git ============ -->
+    <div id="projects-overlay" class="projects-overlay" style="display: none;"></div>
+
+    <!-- Tiroir latéral : arborescence des groupes et projets -->
+    <aside id="projects-drawer" class="projects-drawer" style="display: none;" role="dialog" aria-modal="true"
+      aria-labelledby="projects-drawer-title">
+      <div class="projects-drawer-header">
+        <span class="projects-drawer-title" id="projects-drawer-title">Projets Git</span>
+        <button id="btn-close-projects" class="sync-modal-close" title="Fermer">✕</button>
+      </div>
+
+      <div class="projects-drawer-toolbar">
+        <select id="projects-provider" class="form-control select-sm" aria-label="Forge Git"></select>
+        <div id="projects-user" class="projects-user" style="display: none;">
+          <span id="projects-user-chip" class="projects-user-chip"></span>
+          <button id="btn-git-logout" class="btn-link" title="Se déconnecter de la forge">Déconnexion</button>
+        </div>
+      </div>
+
+      <div class="projects-drawer-search">
+        <input type="search" id="projects-search" class="form-control" placeholder="Rechercher un projet…"
+          autocomplete="off" aria-label="Rechercher un projet">
+      </div>
+
+      <div id="projects-tree" class="projects-tree" role="tree"></div>
+
+      <div id="projects-drawer-footer" class="projects-drawer-footer"></div>
+    </aside>
+
+    <!-- Connexion à la forge Git -->
+    <div id="git-login-modal" class="sync-modal projects-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-labelledby="git-login-title">
+      <div class="sync-modal-header">
+        <span class="sync-modal-title" id="git-login-title">🔐 Connexion à la forge Git</span>
+        <button id="btn-close-git-login" class="sync-modal-close" title="Fermer">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <p class="projects-hint" id="git-login-target"></p>
+
+        <div class="sync-import-tabs">
+          <button id="tab-login-token" class="sync-import-tab-btn active" type="button">Jeton d'accès personnel</button>
+          <button id="tab-login-password" class="sync-import-tab-btn" type="button">Identifiant / mot de passe</button>
+        </div>
+
+        <div id="login-pane-token" class="projects-form-pane">
+          <label class="form-label required" for="login-token">Jeton d'accès personnel</label>
+          <input type="password" id="login-token" class="form-control" placeholder="glpat-…" autocomplete="off">
+          <p class="projects-hint">
+            Portée « api » requise. <a id="login-help-link" href="#" target="_blank" rel="noopener">Créer un jeton ↗</a>
+          </p>
+        </div>
+
+        <div id="login-pane-password" class="projects-form-pane" style="display: none;">
+          <label class="form-label required" for="login-username">Identifiant</label>
+          <input type="text" id="login-username" class="form-control" autocomplete="username">
+          <label class="form-label required" for="login-password" style="margin-top: 10px;">Mot de passe</label>
+          <input type="password" id="login-password" class="form-control" autocomplete="current-password">
+          <p class="projects-hint">
+            Souvent désactivé côté serveur et incompatible avec la double authentification : privilégiez un jeton.
+          </p>
+        </div>
+
+        <div id="git-login-status" class="projects-status" style="display: none;"></div>
+
+        <div class="projects-modal-actions">
+          <button id="btn-git-login" class="btn btn-primary">Se connecter</button>
+        </div>
+        <p class="projects-hint projects-hint-muted">
+          Vos identifiants sont chiffrés côté serveur et déposés dans un cookie httpOnly : ils ne sont ni écrits sur
+          disque, ni lisibles par les scripts de la page.
+        </p>
+      </div>
+    </div>
+
+    <!-- Ouverture d'un projet : choix de la branche source -->
+    <div id="project-open-modal" class="sync-modal projects-modal" style="display: none;" role="dialog" aria-modal="true"
+      aria-labelledby="project-open-title">
+      <div class="sync-modal-header">
+        <span class="sync-modal-title" id="project-open-title">Ouvrir un projet</span>
+        <button id="btn-close-project-open" class="sync-modal-close" title="Fermer">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <p class="projects-hint" id="project-open-name"></p>
+
+        <label class="form-label required" for="project-open-branch">Branche source</label>
+        <select id="project-open-branch" class="form-control"></select>
+        <p class="projects-hint" id="project-open-explain"></p>
+
+        <div id="project-open-status" class="projects-status" style="display: none;"></div>
+
+        <div class="projects-modal-actions">
+          <button id="btn-project-open-confirm" class="btn btn-primary">Ouvrir le projet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Assistant d'initialisation : création de .formatter.yml -->
+    <div id="project-setup-modal" class="sync-modal projects-modal" style="display: none;" role="dialog"
+      aria-modal="true" aria-labelledby="project-setup-title">
+      <div class="sync-modal-header">
+        <span class="sync-modal-title" id="project-setup-title">⚙️ Initialiser le projet</span>
+        <button id="btn-close-project-setup" class="sync-modal-close" title="Fermer">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <p class="projects-hint" id="project-setup-intro"></p>
+
+        <label class="form-label required" for="setup-config">Configuration de référence</label>
+        <select id="setup-config" class="form-control"></select>
+
+        <div id="setup-ref-group" style="margin-top: 10px;">
+          <label class="form-label" for="setup-ref">Branche ou tag du schéma</label>
+          <input type="text" id="setup-ref" class="form-control" placeholder="main">
+        </div>
+
+        <label class="form-label required" for="setup-output" style="margin-top: 10px;">Fichier de configuration à générer</label>
+        <input type="text" id="setup-output" class="form-control" placeholder="envs/prod/values.yaml">
+        <p class="projects-hint">Chemin relatif à la racine du dépôt. Le format est déduit de l'extension.</p>
+
+        <div id="project-setup-status" class="projects-status" style="display: none;"></div>
+
+        <div class="projects-modal-actions">
+          <button id="btn-project-setup-confirm" class="btn btn-primary">Créer .formatter.yml et poursuivre</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Aperçu des modifications et publication -->
+    <div id="project-push-modal" class="sync-modal projects-modal projects-modal-wide" style="display: none;"
+      role="dialog" aria-modal="true" aria-labelledby="project-push-title">
+      <div class="sync-modal-header">
+        <span class="sync-modal-title" id="project-push-title">Modifications à publier</span>
+        <button id="btn-close-project-push" class="sync-modal-close" title="Fermer">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <div id="project-push-summary" class="projects-hint"></div>
+        <pre id="project-push-diff" class="projects-diff"></pre>
+
+        <label class="form-label" for="project-push-message" style="margin-top: 10px;">Message de commit</label>
+        <input type="text" id="project-push-message" class="form-control">
+
+        <div id="project-push-status" class="projects-status" style="display: none;"></div>
+
+        <div class="projects-modal-actions">
+          <button id="btn-project-push-confirm" class="btn btn-primary">Pousser sur la branche de travail</button>
         </div>
       </div>
     </div>
@@ -472,6 +663,10 @@
   <script src="/app.js"></script>
   <!-- Graph engine -->
   <script src="/graph-engine.js"></script>
+  <!-- Collaboration temps réel (présence et verrous de champ) -->
+  <script src="/realtime-client.js"></script>
+  <!-- Gestion de projets Git -->
+  <script src="/projects.js"></script>
 </body>
 
 </html>
