@@ -318,7 +318,8 @@
    n'auraient rien sur quoi agir. */
 body.home-active .mode-switch,
 body.home-active #btn-home,
-body.home-active #btn-toggle-sync,
+body.home-active #btn-push-repo,
+body.home-active #btn-import,
 body.home-active #btn-refresh,
 body.home-active #config-selector-container,
 body.home-active #branch-selector-container,

@@ -17,7 +17,8 @@ function writeJsonVersion(file) {
   fs.writeFileSync(file, `${JSON.stringify(content, null, 2)}\n`);
 }
 writeJsonVersion(path.join(root, 'package.json'));
-writeJsonVersion(path.join(root, 'package-lock.json'));
+// pnpm-lock.yaml n'enregistre pas la version du paquet racine : contrairement
+// à l'ancien package-lock.json, il n'y a rien à synchroniser ici.
 
 const chartFile = path.join(root, 'helm', 'Chart.yaml');
 const chart = fs.readFileSync(chartFile, 'utf8')

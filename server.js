@@ -1,3 +1,8 @@
+// Must run before any module reading process.env at load time (lib/configs.js,
+// lib/providers-config.js, lib/session.js...). No-op when no .env file exists,
+// and a real environment variable always wins over the file.
+require('./lib/env-file').load();
+
 const express = require('express');
 const fs = require('fs');
 const path = require('path');

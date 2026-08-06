@@ -82,13 +82,23 @@
               <select id="select-git-branch" class="form-control select-sm"
                 style="width: auto; height: 32px; padding: 0 24px 0 12px; font-size: 0.8rem;"></select>
             </div>
-            <button id="btn-toggle-sync" class="btn btn-secondary btn-sm" title="Synchroniser ou importer des données">
+            <!-- Écriture vers un dépôt non déclaré : n'apparaît qu'une fois un tel dépôt lu -->
+            <button id="btn-push-repo" class="btn btn-secondary btn-sm" style="display: none;"
+              title="Écrire le fichier généré dans le dépôt lu et le pousser">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <polyline points="1 20 1 14 7 14"></polyline>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                <line x1="12" y1="19" x2="12" y2="5"></line>
+                <polyline points="5 12 12 5 19 12"></polyline>
               </svg>
-              Sync
+              Pousser vers le dépôt
+            </button>
+            <button id="btn-import" class="btn btn-secondary btn-sm"
+              title="Coller une configuration existante (JSON, YAML ou HCL/tfvars) dans le formulaire">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              Importer
             </button>
             <button id="btn-refresh" class="btn btn-secondary btn-sm" title="Recharger la structure du schéma depuis le serveur (réinitialise le formulaire)">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -115,12 +125,28 @@
       </div>
       <div id="project-bar-status" class="project-bar-status" style="display: none;"></div>
       <div class="project-bar-actions">
-        <button id="btn-project-share" class="btn btn-secondary btn-sm" title="Copier un lien qui rouvre ce projet à l'endroit exact où vous êtes">
+        <button id="btn-project-settings" class="btn btn-secondary btn-sm" title="Modifier les paramètres du projet (.formatter.yml)">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          Partager
+          Paramètres
+        </button>
+        <button id="btn-project-resync" class="btn btn-secondary btn-sm" title="Reconstruire la branche de travail depuis une autre branche de la forge">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+          Resynchroniser
+        </button>
+        <button id="btn-project-delete" class="btn btn-secondary btn-sm"
+          title="Supprimer la copie de travail du serveur (rien n'est touché sur la forge)">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m5 0V4a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v2"></path>
+            <line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>
+          </svg>
+          Supprimer la copie
         </button>
         <button id="btn-project-diff" class="btn btn-secondary btn-sm" title="Voir ce qui sera poussé">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -160,13 +186,10 @@
         <button id="btn-close-sync-import-top" class="sync-modal-close" title="Fermer">✕</button>
       </div>
       <div class="sync-modal-body">
-        <div class="sync-import-tabs">
-          <button id="tab-sync-git" class="sync-import-tab-btn active" type="button">Synchronisation Git</button>
-          <button id="tab-sync-manual" class="sync-import-tab-btn" type="button">Import Manuel</button>
-        </div>
-        
         <!-- Content 1: Git Sync (visible by default) -->
         <div id="content-sync-git" class="sync-import-tab-content">
+          <!-- Paramétrage en amont de l'éditeur : rempli depuis l'accueil -->
+          <p class="projects-hint" id="sync-home-hint" style="display: none; margin: 0 0 12px;"></p>
           <div class="git-sync-form" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
             <div class="form-group" style="grid-column: span 2;">
               <label class="form-label required" for="sync-repo-url">URL du Dépôt Projet</label>
@@ -188,7 +211,7 @@
               <input type="text" id="sync-target-path" class="form-control"
                 placeholder="ex: variables.tf ou env/dev/values.yaml" required autocomplete="off">
             </div>
-            <div class="form-group" style="grid-column: span 2;">
+            <div class="form-group" id="sync-dest-group" style="grid-column: span 2;">
               <span class="form-label">Branche de Destination</span>
               <div style="display: flex; gap: 20px; align-items: center; margin-top: 6px;">
                 <label
@@ -215,7 +238,7 @@
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />
               </svg>
-              Pull (Lire le projet)
+              <span id="sync-pull-label">Pull (Lire le projet)</span>
             </button>
             <button id="btn-git-commit" class="btn btn-primary btn-sm" type="button" style="flex: 1; height: 36px;">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -429,7 +452,58 @@
       </div>
     </div>
 
-    <!-- Assistant d'initialisation : création de .formatter.yml -->
+    <!-- Resynchronisation : reconstruire la branche de travail sur une autre branche -->
+    <div id="project-resync-modal" class="sync-modal projects-modal" style="display: none;" role="dialog"
+      aria-modal="true" aria-labelledby="project-resync-title">
+      <div class="sync-modal-header">
+        <span class="sync-modal-title" id="project-resync-title">🔄 Resynchroniser le projet</span>
+        <button id="btn-close-project-resync" class="sync-modal-close" title="Fermer">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <p class="projects-hint" id="project-resync-intro"></p>
+
+        <label class="form-label required" for="project-resync-branch">Nouvelle branche source</label>
+        <select id="project-resync-branch" class="form-control"></select>
+        <p class="projects-hint">
+          Seules les branches présentes sur la forge sont proposées : la copie locale est reconstruite à
+          l'identique de celle que vous choisissez.
+        </p>
+
+        <div id="project-resync-warning" class="projects-status projects-status-warning" style="display: none;"></div>
+        <div id="project-resync-status" class="projects-status" style="display: none;"></div>
+
+        <div class="projects-modal-actions">
+          <button id="btn-project-resync-confirm" class="btn btn-primary">Resynchroniser</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Suppression de la copie de travail du serveur -->
+    <div id="project-delete-modal" class="sync-modal projects-modal" style="display: none;" role="dialog"
+      aria-modal="true" aria-labelledby="project-delete-title">
+      <div class="sync-modal-header">
+        <span class="sync-modal-title" id="project-delete-title">🗑️ Supprimer la copie locale</span>
+        <button id="btn-close-project-delete" class="sync-modal-close" title="Fermer">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <p class="projects-hint" id="project-delete-intro"></p>
+        <p class="projects-hint">
+          <strong>Rien n'est touché sur la forge</strong> : ni la branche source, ni la branche de
+          travail déjà publiée, ni les merge requests. Seul le clone conservé par le serveur est
+          effacé, et il est recréé à la prochaine ouverture du projet.
+        </p>
+
+        <div class="projects-status projects-status-warning" id="project-delete-consequences"></div>
+
+        <div id="project-delete-status" class="projects-status" style="display: none;"></div>
+
+        <div class="projects-modal-actions">
+          <button id="btn-project-delete-confirm" class="btn btn-danger">Supprimer la copie locale</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Paramètres du projet : création puis modification de .formatter.yml -->
     <div id="project-setup-modal" class="sync-modal projects-modal" style="display: none;" role="dialog"
       aria-modal="true" aria-labelledby="project-setup-title">
       <div class="sync-modal-header">
@@ -449,7 +523,21 @@
 
         <label class="form-label required" for="setup-output" style="margin-top: 10px;">Fichier de configuration à générer</label>
         <input type="text" id="setup-output" class="form-control" placeholder="envs/prod/values.yaml">
-        <p class="projects-hint">Chemin relatif à la racine du dépôt. Le format est déduit de l'extension.</p>
+        <p class="projects-hint">Chemin relatif à la racine du dépôt.</p>
+
+        <label class="form-label" for="setup-format" style="margin-top: 10px;">Format de sortie</label>
+        <select id="setup-format" class="form-control">
+          <option value="">Déduit de l'extension</option>
+          <option value="yaml">YAML</option>
+          <option value="json">JSON</option>
+          <option value="hcl">HCL / tfvars</option>
+        </select>
+
+        <label class="setting-checkbox" for="setup-keep-empty"
+          style="display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; cursor: pointer; user-select: none;">
+          <input type="checkbox" id="setup-keep-empty" style="cursor: pointer; accent-color: var(--color-primary);">
+          Garder les valeurs vides dans le fichier généré
+        </label>
 
         <div id="project-setup-status" class="projects-status" style="display: none;"></div>
 

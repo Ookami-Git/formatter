@@ -5,7 +5,8 @@ Générateur de formulaire dynamique qui produit du **JSON**, **YAML** ou **HCL/
 ![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-ready-326CE5?logo=kubernetes&logoColor=white)
 ![Helm](https://img.shields.io/badge/Helm-chart-0F1689?logo=helm&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-20-339933?logo=node.js&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22-339933?logo=node.js&logoColor=white)
+![pnpm](https://img.shields.io/badge/pnpm-11-F69220?logo=pnpm&logoColor=white)
 
 ---
 
@@ -25,6 +26,7 @@ Générateur de formulaire dynamique qui produit du **JSON**, **YAML** ou **HCL/
 - 🏗️ **Terraform natif** — Parse directement les fichiers `variables.tf` avec validation, types complexes, etc.
 - ✅ **Healthcheck** — Endpoint `/healthz` pour Kubernetes liveness/readiness probes
 - 📋 **Copier en 1 clic** — Bouton de copie dans le presse-papier
+- 📦 **Chaîne de dépendances durcie** — pnpm avec lockfile figé, quarantaine des versions fraîchement publiées et blocage des scripts d'installation ([détails](#-gestion-des-dépendances-pnpm))
 
 ---
 
@@ -68,11 +70,82 @@ docker run -d -p 3000:3000 \
 
 ### Node.js (développement)
 
+Prérequis : **Node.js ≥ 22.13**. Le projet utilise **pnpm** comme gestionnaire de paquets
+(voir [Gestion des dépendances](#-gestion-des-dépendances-pnpm)) ; il s'installe sans rien
+télécharger à la main, via Corepack qui est livré avec Node :
+
 ```bash
-npm install
-npm start
+corepack enable pnpm      # une seule fois par machine
+pnpm install
+cp .env.example .env      # facultatif : configuration locale hors Docker
+ppnpm start
 # → http://localhost:3000
 ```
+
+`npm install` et `yarn install` sont volontairement bloqués par un script `preinstall` : ils
+régénéreraient un lockfile qui contourne les protections décrites plus bas.
+
+Sans `.env`, l'application démarre avec ses valeurs par défaut (schéma d'exemple, port 3000).
+Le fichier évite d'avoir à exporter les variables à la main à chaque lancement — voir
+[Fichier `.env`](#-fichier-env-développement-local).
+
+---
+
+## 📦 Gestion des dépendances (pnpm)
+
+Le projet est verrouillé sur **pnpm 11**, épinglé avec son empreinte SHA-512 dans le champ
+`packageManager` de `package.json` et activé par Corepack. Ce choix est motivé par la sécurité de
+la chaîne d'approvisionnement npm : les attaques par compromission de compte mainteneur (worm
+Shai-Hulud parti de `keyv` le 4 août 2026, ~868 paquets touchés) publient des versions piégées qui
+exécutent un script `preinstall` pour exfiltrer jetons GitHub/npm, clés cloud et secrets de CI.
+
+### Fichiers concernés
+
+| Fichier | Rôle |
+| --- | --- |
+| `pnpm-lock.yaml` | Verrouille les versions exactes de tout l'arbre de dépendances. **Doit être commité.** |
+| `pnpm-workspace.yaml` | Porte les réglages de durcissement. Depuis pnpm 11, seuls `registry` et l'authentification sont encore lus depuis `.npmrc` : tout le reste vit ici. |
+| `package.json` → `packageManager` | Version exacte de pnpm + hash vérifié par Corepack. |
+
+### Protections en place
+
+Déclarées dans `pnpm-workspace.yaml` :
+
+| Réglage | Valeur | Effet |
+| --- | --- | --- |
+| `minimumReleaseAge` | `4320` (minutes, soit 3 jours) | Quarantaine : une version publiée depuis moins de 3 jours n'est jamais installée. Ces compromissions sont détectées et dépubliées en quelques heures — la fenêtre d'exposition est fermée avant qu'elle ne s'ouvre. |
+| `minimumReleaseAgeStrict` | `true` | Échec franc si aucune version ne satisfait le délai, plutôt qu'un repli silencieux sur une version plus ancienne. |
+| `minimumReleaseAgeIgnoreMissingTime` | `false` | Refuse les paquets sans horodatage de publication (âge invérifiable). |
+| `allowBuilds` | `{}` (vide) | **Aucune** dépendance n'est autorisée à exécuter un script `preinstall` / `install` / `postinstall`. C'est le vecteur d'exécution utilisé par ces attaques. Le projet n'a aucun module natif : rien n'a besoin d'être compilé. |
+| `strictDepBuilds` | `true` | L'installation **échoue** si une dépendance introduit un script de build non approuvé, au lieu d'un simple avertissement. |
+
+⚠️ Si une installation échoue sur `strictDepBuilds`, c'est un **signal d'alarme**. Lire le script
+incriminé avant toute chose ; ne jamais ajouter le paquet à `allowBuilds` par réflexe pour
+« débloquer » la CI.
+
+### Mettre à jour une dépendance
+
+```bash
+pnpm update --latest          # met à jour package.json + pnpm-lock.yaml
+pnpm audit --prod             # ou : pnpm run audit
+pnpm test
+```
+
+La quarantaine de 3 jours retarde aussi les **correctifs** de sécurité. Pour appliquer une CVE
+critique sans attendre, cibler le paquet concerné plutôt que baisser le seuil global — ajouter
+temporairement dans `pnpm-workspace.yaml` :
+
+```yaml
+minimumReleaseAgeExclude:
+  - js-yaml
+```
+
+### Build Docker
+
+L'image ne résout plus les dépendances à la volée : une étape `deps` exécute
+`pnpm install --frozen-lockfile --prod`, qui échoue si `package.json` et `pnpm-lock.yaml`
+divergent. L'image finale ne contient **ni pnpm ni npm** — aucune installation de paquet n'y est
+possible à l'exécution.
 
 ---
 
@@ -91,9 +164,11 @@ point de départ ne soit choisi. Trois départs sont proposés, du plus courant 
 3. **Sans projet déclaré** — deux départs de secours :
    - **Page blanche** : choisir un schéma et remplir le formulaire, sans rien lire ni écrire dans
      Git ; le résultat est récupéré par copie.
-   - **Dépôt Git non déclaré** : choisir un schéma puis ouvrir la
-     [synchronisation Git](#import-et-synchronisation-git) pour lire un fichier dans n’importe quel
-     dépôt (URL + jeton saisis à chaque fois), l’éditer et le repousser.
+   - **Dépôt Git non déclaré** : choisir un schéma, puis saisir les coordonnées du dépôt (URL,
+     jeton, branche source, fichier cible) **avant** d’entrer dans l’éditeur. C’est la lecture
+     réussie du fichier qui ouvre l’éditeur, déjà rempli ; une URL ou un jeton refusés laissent sur
+     l’accueil, avec la cause affichée, là où la saisie peut être corrigée. Voir
+     [synchronisation Git](#import-et-synchronisation-git) pour la suite (écriture et push).
 
 La liste des schémas proposés vient de `GET /api/configs`, qui n’en charge aucun : l’accueil ne
 déclenche ni clonage de dépôt de schémas, ni appel distant.
@@ -132,14 +207,29 @@ Le mode **Formulaire** affiche les mêmes champs dans une vue plus linéaire. Il
 
 ### Import et synchronisation Git
 
-Ces outils s’adressent aux dépôts qu’aucun administrateur n’a déclarés. Ils s’atteignent depuis la
-carte **Dépôt Git non déclaré** de l’accueil, ou par le bouton **Sync** de l’en-tête une fois un
-schéma chargé. Le bouton **Sync** ouvre deux outils :
+Ces outils s’adressent aux dépôts qu’aucun administrateur n’a déclarés. Il n’y a plus de panneau
+« Sync » fourre-tout : chaque moment a son propre bouton, et la fenêtre n’affiche que ce sur quoi il
+porte.
 
-- **Import manuel** : collez un document JSON, YAML ou HCL/tfvars. Les valeurs reconnues sont appliquées au schéma courant et apparaissent immédiatement dans les deux modes d’édition.
-- **Synchronisation Git** : lisez un fichier depuis un dépôt, modifiez-le dans l’interface, puis poussez le résultat soit vers la branche source, soit vers la branche `feature/form-update`. Dans ce dernier cas, l’application fournit le lien vers la Pull/Merge Request à créer ou consulter.
+1. **Lire — carte « Dépôt Git non déclaré » de l’accueil.** Elle précède l’éditeur : seules les
+   coordonnées du dépôt sont demandées (URL, jeton, branche source, fichier cible), et le bouton
+   **Lire le fichier et ouvrir l’éditeur** enchaîne sur le formulaire rempli. Ni import ni écriture
+   ici — il n’y a encore aucun formulaire sur quoi agir. Si le fichier cible n’existe pas encore dans
+   le dépôt, l’éditeur s’ouvre tout de même sur un formulaire vierge et le signale dans la bannière
+   d’avertissements : le fichier sera créé à la première écriture.
+2. **Écrire — bouton « Pousser vers le dépôt » de l’en-tête.** Il n’apparaît **qu’après avoir lu un
+   dépôt non déclaré**, avec le schéma de cette lecture, et jamais quand un projet Git déclaré est
+   ouvert (c’est alors la barre de projet qui publie). Les coordonnées saisies en amont sont toujours
+   là : le résultat part soit vers la branche source, soit vers `feature/form-update` — dans ce
+   dernier cas l’application fournit le lien vers la Pull/Merge Request à créer ou consulter. La
+   fenêtre permet aussi de **relire** le fichier du dépôt.
+3. **Importer — bouton « Importer » de l’en-tête.** Collez un document JSON, YAML ou HCL/tfvars : les
+   valeurs reconnues sont appliquées au schéma courant et apparaissent immédiatement dans les deux
+   modes d’édition. Disponible quel que soit le point de départ, projet Git déclaré compris.
 
-Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opération demandée ; utilisez un PAT ayant uniquement les droits nécessaires sur le dépôt cible.
+Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opération demandée ; utilisez un PAT
+ayant uniquement les droits nécessaires sur le dépôt cible. Il vit dans son champ le temps de la
+session d’onglet : recharger la page le perd, et le passage par l’accueil est alors à refaire.
 
 ### Repères de l’interface
 
@@ -147,8 +237,11 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 |---|---|
 | **Accueil** | Revient au choix du point de départ : reprise, arborescence des projets Git, départs sans projet. |
 | Bulles de présence | Utilisateurs actuellement sur le même projet. |
-| Barre de projet | Projet ouvert, `branche source → branche de travail`, fichier généré, et les boutons **Partager** / **Pousser les changements**. |
-| **Partager** | Copie un lien qui rouvre le projet à l’endroit exact où vous êtes (mode, onglet, objet ouvert). |
+| Barre de projet | Projet ouvert, `branche source → branche de travail` (suivie de « (à créer) » tant qu'elle n'existe pas sur la forge, « (à remplacer) » après une resynchronisation, « (paramètres à publier) » après un changement de paramètres), fichier généré, et les boutons **Paramètres** / **Resynchroniser** / **Supprimer la copie** / **Modifications** / **Pousser les changements**. |
+| **Paramètres** | Modifie le `.formatter.yml` du projet ouvert : schéma de référence, branche du schéma, fichier généré, format, valeurs vides. |
+| **Supprimer la copie** | Efface la copie de travail que le serveur conserve pour ce projet. Rien n'est touché sur la forge ; la prochaine ouverture reclone. |
+| **Pousser vers le dépôt** | Écrit le fichier généré dans le dépôt non déclaré qui a été lu. N’apparaît qu’après une telle lecture, et jamais avec un projet Git déclaré ouvert. |
+| **Importer** | Colle une configuration existante (JSON, YAML, HCL/tfvars) dans le formulaire courant. |
 | Sélecteur **Configuration** | Change de schéma lorsque le mode multi-configurations est activé. |
 | Sélecteur **Branche** | Charge une autre branche quand la configuration utilise Git. |
 | **Recharger** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. |
@@ -175,6 +268,95 @@ Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opérati
 | `CONFIGS_FILE` | Chemin vers un fichier JSON/YAML listant les configurations | — | Non |
 | `CONFIGS_DIR` | Chemin vers un dossier à scanner pour enregistrer automatiquement tous les schémas présents | — | Non |
 | `JSON_BODY_LIMIT` | Taille maximale du corps JSON accepté par l'API | `5mb` | Non |
+| `ENV_FILE` | Chemin d'un fichier de configuration à charger au démarrage (développement local) | `.env.local` puis `.env` | Non |
+
+### 📄 Fichier `.env` (développement local)
+
+En Docker et en Kubernetes, la configuration arrive par de vraies variables d'environnement. Pour
+une exécution locale (`pnpm start`), toutes les variables de cette page peuvent être placées dans un
+fichier `.env` à la racine du projet, chargé automatiquement au démarrage.
+
+```bash
+cp .env.example .env
+# éditer .env puis :
+pnpm start
+```
+
+Règles de chargement :
+
+- **L'environnement réel gagne toujours.** Une variable déjà définie n'est jamais écrasée par le
+  fichier : `PORT=4000 pnpm start` garde la main, et un `-e` Docker aussi. Le serveur journalise les
+  clés chargées et celles qui ont été ignorées (jamais les valeurs).
+- **Ordre de recherche :** `ENV_FILE` s'il est défini, sinon `.env.local`, sinon `.env`. Le premier
+  fichier trouvé est le seul lu. Aucun fichier trouvé = démarrage normal, sans message.
+- **Format :** `CLE=valeur`, un couple par ligne. Le préfixe `export` est accepté. Une ligne
+  commençant par `#`, ou un `#` précédé d'un espace, ouvre un commentaire.
+- **Guillemets :** doubles (`"…"`) pour interpréter `\n`, `\t` et les caractères échappés, simples
+  (`'…'`) pour une valeur strictement littérale. Une valeur entre guillemets peut s'étendre sur
+  plusieurs lignes, ce qui permet d'écrire un `GIT_PROVIDERS_JSON` indenté et lisible :
+
+  ```bash
+  SESSION_SECRET='0123456789abcdef0123456789abcdef'
+  GIT_PROVIDERS_JSON='[
+    {
+      "id": "gitlab-interne",
+      "type": "gitlab",
+      "baseUrl": "https://gitlab.example.com",
+      "roots": [{ "type": "group", "id": "1234" }]
+    }
+  ]'
+  ```
+
+> ⚠️ Ce fichier contient des jetons et `SESSION_SECRET` : il est git-ignoré (`.gitignore`) et exclu
+> de l'image (`.dockerignore`). Seul le modèle `.env.example`, sans secret, est versionné. Le
+> fichier reste réservé au poste de développement : en déploiement, utilisez un Secret Kubernetes.
+> Aucune dépendance n'est ajoutée pour cela — le chargeur est `lib/env-file.js`.
+
+#### Rejouer un `values.yaml` Helm en local
+
+Pour reproduire un déploiement existant, plutôt que d'écrire un `CONFIGS_JSON` d'une seule ligne, il
+est plus lisible de déporter les listes dans deux fichiers YAML, eux aussi git-ignorés
+(`configs.local.*`, `providers.local.*`) :
+
+```bash
+# .env
+PORT=3000
+CONFIGS_FILE=./configs.local.yaml          # ← app.configs
+GIT_PROVIDERS_FILE=./providers.local.yaml  # ← app.gitProviders.providers
+SESSION_SECRET=<32 caractères aléatoires>
+COOKIE_SECURE=false                        # en local on est en http://
+GIT_TOKEN_MON_DEPOT=<PAT read_repository>  # ← remplace existingTokenSecret
+```
+
+Attention au changement de format : `configs.local.yaml` attend la forme **à plat** de
+l'application, pas celle du chart. `source: git` + `git.repoUrl` devient `sourceType: git` +
+`gitRepoUrl` :
+
+```yaml
+configs:
+  - id: mon-schema
+    name: "Mon schéma"
+    sourceType: git
+    gitRepoUrl: "https://gitlab.example.com/groupe/projet.git"
+    gitBranch: "main"
+    gitConfigPath: "variables.tf"
+    gitToken: "$GIT_TOKEN_MON_DEPOT"   # nom d'une variable, jamais le jeton
+```
+
+`providers.local.yaml`, lui, reprend **telle quelle** la liste `app.gitProviders.providers` du
+`values.yaml`.
+
+| Côté Helm | Côté local |
+|---|---|
+| `app.port` | `PORT` |
+| `app.configs` | `CONFIGS_FILE` → `configs.local.yaml` |
+| `app.gitProviders.providers` | `GIT_PROVIDERS_FILE` → `providers.local.yaml` |
+| `git.existingTokenSecret: mon-secret` | `gitToken: "$GIT_TOKEN_X"` + `GIT_TOKEN_X=…` dans `.env` |
+| Secret `SESSION_SECRET` généré par le chart | `SESSION_SECRET` dans `.env` |
+
+> Le préfixe `$` dans `gitToken` est une **indirection** : l'application lit la variable
+> d'environnement de ce nom au chargement du schéma. C'est le même mécanisme que celui produit par
+> le chart, ce qui évite d'écrire un jeton dans un fichier de configuration.
 
 ### 🗃️ Gestion de projets Git (couche projets)
 
@@ -293,8 +475,8 @@ docker run -d -p 3000:3000 \
 
 Chaque écran a **une vraie adresse**. L'application reste une Single Page Application — aucune
 navigation ne recharge la page — mais la barre d'adresse décrit en permanence l'endroit exact où
-vous vous trouvez, et un lien copié tel quel rouvre le même écran (ou bouton **Partager** de la
-barre de projet).
+vous vous trouvez : copier l'URL suffit à partager ce que vous avez sous les yeux, aucun bouton
+dédié n'est nécessaire.
 
 | Adresse | Écran |
 |---|---|
@@ -337,9 +519,9 @@ Quelques comportements utiles :
 
 > **Rupture de compatibilité (depuis la 1.7.0).** Les anciens liens à paramètres de requête
 > (`/?config=…`, `/?provider=…&project=…&branch=…&mode=…`) ne désignent plus d'écran : ils ouvrent
-> l'accueil. Les liens partagés avant cette version doivent être régénérés avec le bouton
-> **Partager**. Le paramètre `?repo=` (pré-remplissage de l'URL de dépôt dans la synchronisation
-> manuelle) reste accepté.
+> l'accueil. Les liens partagés avant cette version doivent être régénérés en recopiant l'adresse de
+> l'écran visé. Le paramètre `?repo=` (pré-remplissage de l'URL de dépôt dans la synchronisation
+> manuelle) reste accepté : sur l'accueil, il ouvre directement le paramétrage du dépôt non déclaré.
 
 ---
 
@@ -359,8 +541,8 @@ que les départs sans projet déclaré (page blanche, dépôt Git non déclaré)
 | **Forge** | Un serveur GitLab déclaré par l'administrateur, avec ses racines (groupes / projets). |
 | **Session** | Les identifiants Git de l'utilisateur, chiffrés dans un cookie `httpOnly`. Saisis une fois, valables 8 h. |
 | **Branche source** | Choisie à l'ouverture du projet. Elle sert au clonage et de cible de merge request — elle n'est jamais modifiée. |
-| **Branche de travail** | Toujours la même (`formatter`). Toutes les éditions y atterrissent. |
-| **`.formatter.yml`** | Commité dans le projet. Indique sur quel schéma il se base et où écrire le fichier généré. |
+| **Branche de travail** | Toujours la même (`formatter`). Toutes les éditions y atterrissent. Elle n'est créée sur la forge qu'à la première publication. |
+| **`.formatter.yml`** | Commité dans le projet, sur la branche de travail. Indique sur quel schéma le projet se base, sur quelle branche source il est basé, et où écrire le fichier généré. |
 
 ### Parcours administrateur
 
@@ -405,18 +587,116 @@ récursive (sous-groupes puis projets), une racine `project` ajoute directement 
 2. Parcourir l'arborescence ou rechercher un projet (recherche récursive dans les groupes déclarés).
    Un projet déjà ouvert depuis ce navigateur apparaît dans **Reprendre** : un clic suffit, la
    branche source est déjà connue.
-3. Cliquer sur un projet → choisir la **branche source** → le dépôt est cloné côté serveur.
-4. Si `.formatter.yml` est absent, un assistant le crée et le commite ; sinon le formulaire est
+3. Cliquer sur un projet :
+   - **projet déjà en cours de travail** → il s'ouvre directement, **sans aucune question** : sa
+     branche source est inscrite dans son `.formatter.yml` (`git.sourceBranch`) et fait autorité,
+     pour que tout le monde travaille sur la même base ;
+   - **projet jamais engagé** → choisir la **branche source**, puis le dépôt est cloné côté serveur.
+4. Si `.formatter.yml` est absent, un assistant le prépare ; sinon le formulaire est
    chargé avec le bon schéma et les valeurs déjà saisies lors des sessions précédentes.
 5. Éditer normalement. La barre de projet affiche `source → formatter` et le fichier généré.
+   **Paramètres** rouvre à tout moment les réglages du projet, même déjà configuré (voir plus bas).
 6. **Modifications** affiche le diff exact qui sera poussé ; **Pousser les changements** commite,
    pousse sur la branche de travail et propose le lien de création de merge request.
-7. **Partager** copie un lien qui rouvre le projet **à l'endroit exact où vous êtes** : même mode
-   de saisie, même onglet, même objet ouvert dans le mode visuel.
+   **Resynchroniser** reconstruit la copie sur une autre branche de la forge, **Supprimer la copie**
+   l'efface purement et simplement (voir plus bas).
+
+> **Rien n'est écrit sur la forge avant votre publication.** Ouvrir un projet ne fait que lire, et
+> l'assistant d'initialisation — comme la fenêtre **Paramètres** — commite `.formatter.yml` dans la
+> copie de travail du serveur uniquement. La branche de travail (`formatter`) est donc **créée sur la
+> forge au premier « Pousser les changements »**, jamais à l'ouverture. Tant que cette publication
+> n'a pas eu lieu, la barre de projet affiche la branche de travail suivie de « (à créer) », et
+> l'aperçu des modifications signale que la publication emportera aussi `.formatter.yml`.
+>
+> Conséquence : un `.formatter.yml` préparé ou modifié mais non publié vit dans la copie de travail
+> serveur (`git-repos/ws/`). Si celle-ci disparaît — redémarrage d'un conteneur sans volume
+> persistant, **Supprimer la copie** — l'assistant se relancera à la prochaine ouverture. Si un autre
+> utilisateur publie la branche de travail entre-temps, la forge fait autorité et le commit local
+> préparé est abandonné.
+7. L'adresse de la page décrit **l'endroit exact où vous êtes** : la recopier suffit à envoyer à
+   quelqu'un le projet, le mode de saisie, l'onglet et l'objet ouvert.
+
+### Modifier les paramètres d'un projet
+
+Le bouton **Paramètres** de la barre de projet ouvre les réglages inscrits dans `.formatter.yml`,
+**y compris pour un projet déjà configuré** — c'est la seule façon de changer de schéma en cours de
+route, puisque le sélecteur **Configuration** de l'en-tête est masqué tant qu'un projet est ouvert :
+c'est le manifeste qui décide.
+
+Modifiable : la **configuration de référence** (`config.id`), la **branche ou le tag du schéma**
+(`config.ref`), le **fichier généré** (`output.path`), son **format** (`output.format`, déduit de
+l'extension si laissé sur « Déduit de l'extension ») et la conservation des **valeurs vides**
+(`output.keepEmpty`).
+
+- **Rien n'est envoyé sur la forge à l'enregistrement** : le nouveau manifeste est commité dans la
+  copie de travail du serveur et part avec le prochain **Pousser les changements**. La barre de
+  projet affiche « (paramètres à publier) » entre-temps, et l'aperçu des modifications le rappelle.
+  La copie de travail étant partagée, c'est la publication de n'importe quel participant qui les
+  emporte, et le serveur écrit alors dans le fichier désigné par le manifeste le plus récent.
+- **Changer le fichier généré le déplace** : le fichier existant et les valeurs saisies
+  (`state.path`) sont réécrits à leur nouvelle place et retirés de l'ancienne, pour que le dépôt ne
+  garde pas un fichier orphelin que plus rien ne met à jour. Un `state.path` réglé à la main dans le
+  dépôt, lui, n'est jamais déplacé.
+- Ce que la fenêtre n'expose pas — `git.workBranch`, `git.sourceBranch`, `git.commitMessage` — est
+  conservé tel quel. La base du projet se change par **Resynchroniser**, le message de commit dans la
+  fenêtre de publication.
+- Après enregistrement, le projet est rouvert : le schéma est rechargé et le formulaire repeuplé.
+  **Votre saisie en cours est conservée** — sauf si vous changez la configuration de référence ou la
+  branche du schéma, ce qui reconstruit le formulaire sur un autre schéma : une confirmation est alors
+  demandée, car les modifications non publiées seront perdues.
+
+> Si un autre participant publie la branche de travail alors que vos paramètres attendent encore, la
+> forge fait autorité et votre commit local est abandonné à la réouverture : enregistrez de nouveau.
+
+### Resynchroniser depuis une autre branche
+
+Le bouton **Resynchroniser** de la barre de projet change la base du projet : la branche de travail
+est reconstruite à l'identique de la branche choisie, le formulaire est rechargé avec le contenu de
+celle-ci, et `.formatter.yml` est reporté avec sa nouvelle `git.sourceBranch` — les merge requests
+cibleront désormais cette branche.
+
+- **Seules les branches de la forge sont proposées** (mêmes données que la fenêtre d'ouverture, la
+  branche de travail exclue). Aucune branche locale au serveur n'est offerte : deux utilisateurs
+  travailleraient sinon sur des bases différentes.
+- **Rien n'est envoyé pendant la resynchronisation.** Elle ne touche que la copie de travail serveur.
+- Si la branche de travail est **déjà publiée**, elle n'est plus un ancêtre de la copie reconstruite :
+  la publication suivante la **remplace** (force-push). La fenêtre de resynchronisation l'annonce, la
+  barre de projet affiche « (à remplacer) », l'aperçu des modifications le répète et le bouton devient
+  **Publier et remplacer la branche**. Sans cette confirmation, le serveur refuse la publication
+  (`409 FORCE_REQUIRED`) : l'historique de la branche de travail n'est jamais écrasé par accident.
+- Les copies de travail restées sur l'ancienne branche source sont supprimées, pour qu'aucune base
+  périmée ne réponde plus « projet en cours ».
+
+### Supprimer la copie locale
+
+Le bouton **Supprimer la copie** de la barre de projet efface le clone que le serveur garde entre les
+requêtes (`git-repos/ws/`). C'est la sortie de secours d'une copie dont plus personne ne veut : un
+`.formatter.yml` préparé sur la mauvaise base, une resynchronisation regrettée, une saisie à ramener
+à ce que dit la branche.
+
+- **Rien n'est touché sur la forge** : ni la branche source, ni la branche de travail déjà publiée,
+  ni les merge requests. Seul le répertoire du serveur disparaît, et la prochaine ouverture du projet
+  le reclone.
+- **Toutes les copies du projet sont emportées**, y compris celles restées sur une autre branche
+  source : aucune base périmée ne doit répondre « projet en cours » après coup.
+- **Ce qui n'a jamais été publié est perdu** : les valeurs saisies, le brouillon partagé du salon, un
+  `.formatter.yml` préparé par l'assistant ou par la fenêtre **Paramètres** et pas encore poussé, et
+  une resynchronisation en attente de remplacement. La fenêtre de confirmation énumère exactement ce
+  qui s'applique au projet ouvert.
+- **La copie est partagée, la suppression l'est donc aussi** : le brouillon en mémoire est jeté et les
+  autres participants voient le projet se fermer avec la raison, plutôt que de continuer à saisir dans
+  une copie qui n'existe plus. Il faut être connecté à la forge et avoir accès au projet pour la
+  déclencher.
+- Le projet reste dans la liste **Reprendre** de l'accueil : ce n'est qu'un signet, et le rouvrir
+  repart d'un clone neuf.
+
+> À défaut de ce bouton, la copie vivait aussi longtemps que le conteneur : rien ne la balaie
+> périodiquement, et le chart Helm monte `git-repos` dans un `emptyDir` — elle ne survit donc pas au
+> redémarrage d'un pod.
 
 ### Partager un lien vers un projet
 
-Le bouton **Partager** de la barre de projet copie l'URL courante, par exemple :
+L'adresse de la page suit ce que vous faites : elle est partageable telle quelle, par exemple :
 
 ```
 https://formatter.example.com/edit/graph/git/gitlab-interne/infra/socle-k8s/-/main?node=servers%5B0%5D
@@ -451,11 +731,24 @@ state:
   path: envs/prod/.formatter-values.yml   # valeurs du formulaire, rechargées à la réouverture
 git:
   workBranch: formatter
+  sourceBranch: main       # base du projet et cible des merge requests
   commitMessage: "chore(formatter): mise à jour de la configuration"
 ```
 
 Seuls `config.id` et `output.path` sont obligatoires ; tout le reste a une valeur par défaut.
 Les chemins sont validés : un chemin absolu ou contenant `..` est refusé.
+
+Le fichier reste modifiable à la main dans le dépôt, ou depuis le bouton **Paramètres** de la barre
+de projet pour tout ce que `config` et `output` contiennent.
+
+`git.sourceBranch` est écrit à l'initialisation et mis à jour par **Resynchroniser**. C'est lui qui
+permet d'ouvrir un projet en cours **sans poser de question** : la branche demandée par le client est
+ignorée au profit de celle inscrite ici, de sorte que deux utilisateurs ne travaillent jamais la même
+branche de travail depuis deux bases différentes.
+
+> **Rétrocompatibilité :** un manifeste écrit avant l'apparition de `git.sourceBranch` reste valide.
+> La base est alors devinée — copie de travail encore présente sur le serveur, sinon branche par
+> défaut du dépôt. Une **resynchronisation** l'inscrit définitivement.
 
 > **Rétrocompatibilité :** si aucun fichier d'état n'existe, l'ancien
 > `.formatter-abstract-values.yml` est relu, puis à défaut le fichier généré lui-même est
@@ -469,7 +762,8 @@ Quand plusieurs personnes ouvrent le même projet :
 - le champ qu'une personne est en train d'éditer devient **verrouillé et en lecture seule** pour les
   autres, avec un badge indiquant qui l'occupe ;
 - à la sortie du champ, la nouvelle valeur est **diffusée immédiatement** aux autres formulaires ;
-- une publication est signalée à tous les participants.
+- une publication est signalée à tous les participants ;
+- la **suppression de la copie locale** ferme le projet chez tout le monde, avec son auteur en clair.
 
 Le transport est du Server-Sent Events natif — aucune bibliothèque tierce n'est ajoutée.
 Un verrou abandonné (onglet fermé brutalement, machine en veille) est libéré automatiquement
@@ -504,14 +798,57 @@ valeurs complet** est donc lui aussi partagé, versionné par le salon :
   graphique sont rétablis par leur chemin ;
 - un **arrivant reprend le brouillon en cours** au lieu de repartir du contenu de la branche ;
 - le brouillon survit `FORMATTER_DRAFT_TTL_MS` (30 min par défaut) au départ du dernier participant :
-  recharger sa page ne perd pas un travail non publié. Il vit en mémoire, rien n'est écrit sur le
-  disque du serveur.
+  recharger sa page ne perd pas un travail non publié ;
+- **Supprimer la copie** le jette aussi, verrous compris : le laisser en place rendrait le travail
+  supprimé au prochain arrivant. Les participants reçoivent alors l'annonce qui ferme le projet
+  chez eux.
+
+#### Le brouillon est un accumulateur, pas un instantané
+
+Un document publié fixe la **structure** ; chaque champ libéré ensuite y est refusionné **à son propre
+chemin** (`servers[1].host`). Deux personnes qui éditent des chemins différents ne s'écrasent donc
+jamais.
+
+Sans cette fusion, le salon ne garderait que le dernier instantané reçu — or un instantané ne porte
+les champs qu'au dernier état que son auteur en connaissait, puisqu'une valeur n'est diffusée qu'à la
+sortie du champ. Un document publié pendant que quelqu'un tape figerait la version périmée de son
+champ, et c'est elle qui serait servie au prochain arrivant.
+
+Deux garde-fous complètent le mécanisme :
+
+- les valeurs libérées depuis le dernier document complet sont **réappliquées par-dessus le suivant**,
+  ce qui referme la fenêtre d'une temporisation entre une sortie de champ et une publication partie
+  juste avant ;
+- la fusion **n'invente aucune structure** : un chemin absent du document publié décrit un champ que
+  celui-ci ne connaît pas (élément supprimé ou renommé entre-temps), et la valeur est simplement
+  oubliée. Une fusion n'a lieu que dans un document déjà publié — sinon un document réduit à un seul
+  champ viderait le formulaire de l'arrivant à qui il serait servi.
+
+#### Persistance du brouillon
+
+Le brouillon vit en mémoire, et il est **recopié sur le disque à chaque changement**, dans
+`<copie de travail>/.git/formatter-draft.json` :
+
+- il est **hors de l'arbre de travail**, et c'est indispensable : l'arbre est une zone jetable que
+  `reset --hard` et `clean -fd` remettent à plat à chaque requête (`syncWorkBranch`). Un brouillon
+  écrit dedans n'aurait pas survécu au clic suivant. Être dans `.git` le garde aussi hors de
+  `git status`, de tous les diffs et de tous les commits — comme le fait déjà
+  `formatter-workspace.json` ;
+- un **salon éteint le reprend du disque** : redémarrage du processus, ou brouillon plus vieux que
+  `FORMATTER_DRAFT_TTL_MS`. La mémoire reste prioritaire dès qu'elle porte quelque chose ;
+- il est **effacé à la publication** : son contenu est sur la forge, le conserver ferait annoncer
+  « modifications non publiées » sur du travail publié ;
+- il disparaît avec la copie de travail (**Supprimer la copie**, resynchronisation, redémarrage d'un
+  pod dont `git-repos` est un `emptyDir`). Le disque n'apporte donc pas la reprise depuis une autre
+  machine : seule une publication est durable.
 
 > **Limites assumées :** la position des nœuds sur le canvas est propre à chaque poste et n'est pas
-> partagée (une reconstruction réorganise le canvas). En cas de changements de structure simultanés,
-> le dernier publié gagne — les verrous de champ ne couvrent pas la structure. Enfin, les valeurs
-> saisies dans le tiroir d'un nœud sont diffusées à la sortie de chaque champ, avant même le clic sur
-> « Appliquer ».
+> partagée (une reconstruction réorganise le canvas). En cas de changements de **structure**
+> simultanés, le dernier publié gagne : deux personnes qui ajoutent un élément au même instant entrent
+> en conflit sur le même chemin, ce que la fusion par chemin ne peut pas arbitrer — il faudrait un
+> CRDT. Les **valeurs**, elles, ne sont plus concernées : elles fusionnent chacune à leur chemin.
+> Enfin, les valeurs saisies dans le tiroir d'un nœud sont diffusées à la sortie de chaque champ,
+> avant même le clic sur « Appliquer ».
 
 > **Contrainte de déploiement :** la présence et les verrous sont conservés **en mémoire**.
 > Avec `replicaCount > 1`, il faut des sessions persistantes (sticky sessions) pour que les
@@ -566,11 +903,15 @@ Le module `lib/git-secrets.js` centralise le nettoyage et est appliqué à tous 
 | `GET` | `/api/git/tree` | Racines, ou enfants d'un groupe (`?group=`) |
 | `GET` | `/api/git/search` | Recherche récursive de projets (`?q=`) |
 | `GET` | `/api/git/branches` | Branches d'un projet |
-| `POST` | `/api/git/open` | Ouvre le workspace et renvoie manifeste + valeurs |
-| `POST` | `/api/git/setup` | Crée et commite `.formatter.yml` |
+| `GET` | `/api/git/project-state` | Projet déjà en cours ? sur quelle base ? (sans clonage) |
+| `POST` | `/api/git/open` | Ouvre le workspace (lecture seule) et renvoie manifeste + valeurs |
+| `POST` | `/api/git/resync` | Reconstruit la branche de travail sur une autre branche source |
+| `POST` | `/api/git/workspace/delete` | Supprime les copies de travail serveur du projet ; la forge n'est pas touchée |
+| `POST` | `/api/git/setup` | Prépare `.formatter.yml` : commit **local**, aucun push |
+| `POST` | `/api/git/settings` | Modifie `.formatter.yml` d'un projet initialisé : commit **local**, aucun push |
 | `POST` | `/api/git/diff` | Aperçu des modifications, sans commit |
-| `POST` | `/api/git/push` | Commit + push sur la branche de travail |
-| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, brouillon partagé, publications |
+| `POST` | `/api/git/push` | Commit + push sur la branche de travail (la crée si besoin) |
+| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, brouillon partagé, publications, suppression de la copie |
 | `POST` | `/api/rt/lock` · `/api/rt/unlock` | Verrouillage et libération d'un champ |
 | `POST` | `/api/rt/document` | Publication du brouillon partagé (document complet, structure incluse) |
 
@@ -1290,7 +1631,7 @@ Aucune configuration de secrets n'est nécessaire — le workflow utilise `GITHU
 
 Une release est créée automatiquement uniquement après une fusion sur `main`. Les commits suivent la convention Conventional Commits : `fix:` publie un patch, `feat:` une version mineure et `feat!:` (ou un footer `BREAKING CHANGE`) une version majeure.
 
-La release synchronise `package.json`, `package-lock.json`, `helm/Chart.yaml` (`version` et `appVersion`), crée le tag `vX.Y.Z`, puis publie dans la même exécution :
+La release synchronise `package.json` et `helm/Chart.yaml` (`version` et `appVersion`), crée le tag `vX.Y.Z`, puis publie dans la même exécution :
 
 - l'image Docker `ghcr.io/<owner>/formatter:X.Y.Z` ;
 - la chart OCI `oci://ghcr.io/<owner>/charts/formatter:X.Y.Z`.
@@ -1486,12 +1827,13 @@ formatter/
 │   └── deployment.yaml       # Manifestes K8s bruts (alternative à Helm)
 ├── lib/
 │   ├── parser.js             # Parseur Terraform HCL
+│   ├── env-file.js           # Chargement du .env local (hors Docker)
 │   ├── configs.js            # Schémas déclarés par l'instance
 │   ├── providers-config.js   # Forges Git déclarées (lecture seule)
 │   ├── session.js            # Session Git chiffrée (cookie httpOnly)
-│   ├── workspace.js          # Copies de travail des projets
+│   ├── workspace.js          # Copies de travail des projets (commit local, push à la publication, brouillon persisté)
 │   ├── manifest.js           # Lecture / écriture de .formatter.yml
-│   ├── realtime.js           # Présence, verrous, brouillon partagé
+│   ├── realtime.js           # Présence, verrous, brouillon partagé (fusion par chemin)
 │   ├── git-providers/        # Implémentations par forge (GitLab)
 │   └── routes/git-routes.js  # Routes de la couche projets
 ├── public/                   # Frontend (Vanilla JS)
@@ -1507,6 +1849,7 @@ formatter/
 │   ├── home.css              # Écran d'accueil
 │   └── lib/                  # Dépendances front (Prism.js, js-yaml)
 ├── server.js                 # Backend Express.js
+├── .env.example              # Modèle de configuration locale (sans secret)
 ├── Dockerfile
 ├── .dockerignore
 └── package.json

@@ -1,5 +1,12 @@
 # Dependency directories
 node_modules/
+.pnpm-store/
+
+# Lockfiles concurrents : le projet est verrouille sur pnpm-lock.yaml.
+# Un package-lock.json ou yarn.lock reintroduirait une resolution non durcie
+# (voir pnpm-workspace.yaml).
+package-lock.json
+yarn.lock
 
 # Local Git clone temp directory (used by the application)
 git-repo/
@@ -31,6 +38,15 @@ pids/
 .env.production.local
 *.env
 *.env.*
+
+# Template committed on purpose: contains no secret
+!.env.example
+
+# Local declarations pointed at by GIT_PROVIDERS_FILE / CONFIGS_FILE
+providers.local.yaml
+providers.local.json
+configs.local.yaml
+configs.local.json
 
 # IDEs and editors
 .idea/

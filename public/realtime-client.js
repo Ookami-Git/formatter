@@ -15,6 +15,7 @@ window.FormatterRealtime = (function () {
     clientId: null,
     context: null,       // { provider, project, workBranch }
     onPushed: null,
+    onReset: null,
     onStatus: null,
     locks: new Map(),    // champ → { username, name, color }
     ownedFields: new Set(),
@@ -433,7 +434,9 @@ window.FormatterRealtime = (function () {
     if (!field || !state.ownedFields.has(field)) return;
 
     state.ownedFields.delete(field);
-    callRealtimeApi('unlock', { field, value: readValue(event.target) });
+    // La portée accompagne la valeur : c'est dans le document de cet onglet que
+    // le serveur la fusionne, au chemin du champ.
+    callRealtimeApi('unlock', { field, value: readValue(event.target), scope: currentScope() });
   }
 
   // Délégation au niveau du document : les zones de saisie du mode graphique
@@ -501,6 +504,7 @@ window.FormatterRealtime = (function () {
       workBranch: options.workBranch
     };
     state.onPushed = options.onPushed || null;
+    state.onReset = options.onReset || null;
     state.onStatus = options.onStatus || null;
     state.collectDocument = options.collectDocument || null;
     state.applyDocument = options.applyDocument || null;
@@ -565,6 +569,13 @@ window.FormatterRealtime = (function () {
       if (typeof state.onPushed === 'function') state.onPushed(data);
     });
 
+    // La copie de travail du serveur vient d'être supprimée : il n'y a plus rien
+    // derrière ce formulaire, et le brouillon partagé est parti avec elle.
+    handleEvent('reset', data => {
+      state.lastDocument = null;
+      if (typeof state.onReset === 'function') state.onReset(data);
+    });
+
     state.source.addEventListener('open', markOnline);
 
     state.source.addEventListener('error', () => {
@@ -603,6 +614,7 @@ window.FormatterRealtime = (function () {
     state.ownedFields.clear();
     state.clientId = null;
     state.context = null;
+    state.onReset = null;
     state.collectDocument = null;
     state.applyDocument = null;
     state.onDocument = null;
@@ -619,6 +631,9 @@ window.FormatterRealtime = (function () {
     reapplyLocks,
     refreshLocks,
     publishDocument,
+    // Permet à une action qui fait diffuser le serveur (suppression de la copie
+    // locale) de s'exclure elle-même de l'annonce : elle en a déjà le résultat.
+    clientId: () => state.clientId,
     isApplying: () => state.applying,
     isConnected: () => !!state.source
   };

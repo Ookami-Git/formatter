@@ -65,8 +65,6 @@ const elTabBarContainer = document.getElementById('tab-bar-container');
 
 // Sync / Import elements
 const elSyncImportContainer = document.getElementById('sync-import-container');
-const elTabSyncGit = document.getElementById('tab-sync-git');
-const elTabSyncManual = document.getElementById('tab-sync-manual');
 const elContentSyncGit = document.getElementById('content-sync-git');
 const elContentSyncManual = document.getElementById('content-sync-manual');
 
@@ -143,12 +141,6 @@ document.addEventListener('DOMContentLoaded', () => {
   elFormFieldsContainer.addEventListener('change', markConfigDirty);
 
   // Sync / Import event listeners
-  if (elTabSyncGit) {
-    elTabSyncGit.addEventListener('click', () => switchSyncImportTab('git'));
-  }
-  if (elTabSyncManual) {
-    elTabSyncManual.addEventListener('click', () => switchSyncImportTab('manual'));
-  }
   if (elBtnApplyImport) {
     elBtnApplyImport.addEventListener('click', applyImport);
   }
@@ -265,6 +257,7 @@ function showEditor() {
   if (elHomeView) elHomeView.style.display = 'none';
   document.body.classList.remove('home-active');
   applyModeVisibility();
+  updateEditorActions();
 }
 
 // L'un des deux écrans d'édition est visible, jamais les deux : le mode courant
@@ -396,11 +389,9 @@ async function loadHomeConfigs() {
 /**
  * Démarre hors Git sur un schéma déclaré.
  * @param {string} configId
- * @param {{openSync?: boolean}} options `openSync` enchaîne sur la
- *        synchronisation d'un dépôt non déclaré.
  */
-async function startWithoutProject(configId, options = {}) {
-  if (!configId) return;
+async function startWithoutProject(configId) {
+  if (!configId) return false;
 
   if (window.AppRouter) {
     AppRouter.navigate(
@@ -409,15 +400,38 @@ async function startWithoutProject(configId, options = {}) {
     );
   }
 
+  // Nouveau point de départ : le dépôt lu précédemment n'a plus rien à voir avec
+  // le schéma qui se charge, et l'écriture ne doit plus être proposée vers lui.
+  repoContext = null;
+
   showEditor();
   branchesLoaded = false;
   urlOptionsCache.clear();
   await loadConfig(false);
+  return true;
+}
 
-  if (options.openSync) {
-    toggleSyncImportDrawer(true);
-    switchSyncImportTab('git');
-  }
+// Schéma retenu sur l'accueil pour un dépôt non déclaré. Il n'est chargé qu'une
+// fois le dépôt lu : l'éditeur ne doit pas s'ouvrir avant que les coordonnées
+// aient été saisies et acceptées.
+let pendingSyncConfigId = null;
+
+function syncHomeConfigId() {
+  const select = document.getElementById('home-manual-config');
+  return pendingSyncConfigId || (select ? select.value : '');
+}
+
+/**
+ * Dépôt non déclaré : le paramétrage se fait en amont, sur l'accueil. La lecture
+ * du fichier est ce qui fait entrer dans l'éditeur — pas l'inverse.
+ * @param {string} configId Schéma choisi sur la carte.
+ */
+function openRepoSyncFromHome(configId) {
+  pendingSyncConfigId = configId || '';
+  openSyncWindow('read');
+
+  const repoUrl = document.getElementById('sync-repo-url');
+  if (repoUrl) repoUrl.focus();
 }
 
 function initHomeUI() {
@@ -431,7 +445,7 @@ function initHomeUI() {
   }
   if (manualButton) {
     manualButton.addEventListener('click', () => {
-      startWithoutProject(document.getElementById('home-manual-config').value, { openSync: true });
+      openRepoSyncFromHome(document.getElementById('home-manual-config').value);
     });
   }
 }
@@ -3715,32 +3729,52 @@ function updateConditionalFields(container = elFormFieldsContainer, fullData = n
 
 // ── Logic de Synchronisation
 
+/* ==================================================================== *
+ * Dépôt non déclaré et import manuel
+ *
+ * Une seule fenêtre, trois usages, chacun atteint par son propre bouton — il n'y
+ * a plus de panneau « Sync » fourre-tout :
+ *
+ * - `read`   : accueil, paramétrage du dépôt puis lecture. C'est cette lecture
+ *              qui ouvre l'éditeur (voir `openRepoSyncFromHome`).
+ * - `write`  : éditeur, écriture du fichier généré dans le dépôt qui a été lu.
+ * - `import` : éditeur, reprise d'une configuration collée à la main.
+ * ==================================================================== */
+
+let syncMode = 'read';
+
+// Coordonnées du dépôt non déclaré effectivement lu dans cette session. Elles
+// commandent l'apparition du bouton d'écriture : sans dépôt lu, il n'y a rien à
+// pousser. Le jeton n'en fait pas partie — il reste dans son champ, saisi en
+// live, et n'est jamais recopié ailleurs.
+let repoContext = null;
+
 function initGitSyncUI() {
-  const elBtnToggleSync = document.getElementById('btn-toggle-sync');
   const elSyncRepoUrl = document.getElementById('sync-repo-url');
   const elBtnPull = document.getElementById('btn-git-pull');
   const elBtnCommit = document.getElementById('btn-git-commit');
   const elBtnCloseSyncTop = document.getElementById('btn-close-sync-import-top');
   const elSyncOverlay = document.getElementById('sync-modal-overlay');
+  const elBtnPushRepo = document.getElementById('btn-push-repo');
+  const elBtnImport = document.getElementById('btn-import');
 
-  if (!elBtnToggleSync) return;
-
-  // Pré-remplissage de l'URL du dépôt par ?repo=… Le panneau ne s'ouvre que si
-  // un schéma est déjà chargé : sur l'accueil, c'est la carte « dépôt Git non
-  // déclaré » qui mène ici, une fois le schéma choisi.
+  // Pré-remplissage de l'URL du dépôt par ?repo=… Le paramétrage est proposé
+  // aussitôt : depuis l'accueil, c'est l'étape qui précède l'éditeur.
   const repoParam = new URLSearchParams(window.location.search).get('repo');
   if (repoParam) {
     if (elSyncRepoUrl) elSyncRepoUrl.value = repoParam;
-    if (currentView === 'editor') {
-      toggleSyncImportDrawer(true);
-      switchSyncImportTab('git');
+    if (currentView === 'home') {
+      // Le schéma est celui de la carte, résolu au moment de la lecture : la
+      // liste des schémas peut encore être en cours de chargement.
+      openRepoSyncFromHome('');
+    } else {
+      openSyncWindow('write');
     }
   }
 
-  // Toggle sync container
-  elBtnToggleSync.addEventListener('click', () => toggleSyncImportDrawer());
+  if (elBtnPushRepo) elBtnPushRepo.addEventListener('click', () => openSyncWindow('write'));
+  if (elBtnImport) elBtnImport.addEventListener('click', () => openSyncWindow('import'));
 
-  // Close sync modal handlers
   if (elBtnCloseSyncTop) {
     elBtnCloseSyncTop.addEventListener('click', () => toggleSyncImportDrawer(false));
   }
@@ -3748,16 +3782,39 @@ function initGitSyncUI() {
     elSyncOverlay.addEventListener('click', () => toggleSyncImportDrawer(false));
   }
 
-  // Pull and Commit Actions
   if (elBtnPull) elBtnPull.addEventListener('click', handleGitPull);
   if (elBtnCommit) elBtnCommit.addEventListener('click', handleGitCommit);
 }
 
+/**
+ * Commandes d'en-tête qui dépendent de ce qui est ouvert.
+ * L'écriture vers un dépôt non déclaré n'est proposée qu'après en avoir lu un —
+ * et jamais quand un projet Git déclaré est ouvert, où c'est la barre de projet
+ * qui publie.
+ */
+function updateEditorActions() {
+  const pushButton = document.getElementById('btn-push-repo');
+  if (!pushButton) return;
+
+  const projectOpen = !!(window.FormatterProjects && FormatterProjects.isOpen());
+  // Le schéma chargé doit être celui avec lequel le dépôt a été lu : après un
+  // changement de schéma, écrire dans ce fichier n'aurait plus de sens.
+  const sameSchema = !!repoContext && repoContext.configId === activeConfigId;
+
+  pushButton.style.display = (sameSchema && !projectOpen) ? '' : 'none';
+  if (sameSchema) {
+    pushButton.title = `Écrire ${repoContext.targetPath} dans ${repoContext.repoUrl} et le pousser`;
+  }
+}
+
 let syncImportDrawerActive = false;
-let activeSyncImportTab = 'git'; // 'git' or 'manual'
+
+function openSyncWindow(mode) {
+  syncMode = mode;
+  toggleSyncImportDrawer(true);
+}
 
 function toggleSyncImportDrawer(forceState = null) {
-  const elBtnToggleSync = document.getElementById('btn-toggle-sync');
   const elSyncOverlay = document.getElementById('sync-modal-overlay');
   if (!elSyncImportContainer) return;
 
@@ -3768,39 +3825,78 @@ function toggleSyncImportDrawer(forceState = null) {
   }
 
   if (syncImportDrawerActive) {
+    applySyncContext();
     elSyncImportContainer.style.display = 'flex';
     if (elSyncOverlay) elSyncOverlay.style.display = 'block';
-    if (elBtnToggleSync) elBtnToggleSync.classList.add('active');
-    
-    // Focus manual textarea if that tab is active
-    if (activeSyncImportTab === 'manual' && elImportTextarea) {
-      elImportTextarea.focus();
-    }
+    if (syncMode === 'import' && elImportTextarea) elImportTextarea.focus();
   } else {
     elSyncImportContainer.style.display = 'none';
     if (elSyncOverlay) elSyncOverlay.style.display = 'none';
-    if (elBtnToggleSync) elBtnToggleSync.classList.remove('active');
   }
 }
 
-function switchSyncImportTab(tabName) {
-  activeSyncImportTab = tabName;
+// Accorde le contenu de la fenêtre à l'usage demandé : chaque bouton n'ouvre que
+// ce sur quoi il porte, et rien de ce qui n'aurait pas de sens à ce moment-là.
+function applySyncContext() {
+  const isRead = syncMode === 'read';
+  const isImport = syncMode === 'import';
 
-  if (tabName === 'git') {
-    if (elTabSyncGit) elTabSyncGit.classList.add('active');
-    if (elTabSyncManual) elTabSyncManual.classList.remove('active');
-    if (elContentSyncGit) elContentSyncGit.style.display = 'block';
-    if (elContentSyncManual) elContentSyncManual.style.display = 'none';
-  } else {
-    if (elTabSyncGit) elTabSyncGit.classList.remove('active');
-    if (elTabSyncManual) elTabSyncManual.classList.add('active');
-    if (elContentSyncGit) elContentSyncGit.style.display = 'none';
-    if (elContentSyncManual) elContentSyncManual.style.display = 'block';
-    
-    if (elImportTextarea) {
-      elImportTextarea.focus();
+  const commitButton = document.getElementById('btn-git-commit');
+  const destGroup = document.getElementById('sync-dest-group');
+  const pullLabel = document.getElementById('sync-pull-label');
+  const title = document.getElementById('sync-modal-title');
+  const hint = document.getElementById('sync-home-hint');
+
+  if (elContentSyncGit) elContentSyncGit.style.display = isImport ? 'none' : 'block';
+  if (elContentSyncManual) elContentSyncManual.style.display = isImport ? 'block' : 'none';
+
+  if (title) {
+    title.textContent = isImport
+      ? '📋 Importer une configuration'
+      : (isRead ? '🔗 Dépôt Git non déclaré' : '📤 Écrire dans le dépôt');
+  }
+
+  // Avant l'éditeur, il n'y a rien à écrire : ni branche de destination, ni commit.
+  if (destGroup) destGroup.style.display = isRead ? 'none' : '';
+  if (commitButton) commitButton.style.display = isRead ? 'none' : '';
+  if (pullLabel) {
+    pullLabel.textContent = isRead ? 'Lire le fichier et ouvrir l’éditeur' : 'Relire le fichier du dépôt';
+  }
+
+  if (hint) {
+    hint.style.display = isRead ? 'block' : 'none';
+    if (isRead) {
+      const select = document.getElementById('home-manual-config');
+      const option = select && select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null;
+      hint.textContent = option
+        ? `Le fichier lu dans ce dépôt sera édité avec le schéma « ${option.textContent} ». `
+          + `L'éditeur s'ouvre une fois la lecture réussie.`
+        : "L'éditeur s'ouvre une fois la lecture réussie.";
     }
   }
+
+  // Le message de l'opération précédente ne survit pas à une nouvelle ouverture.
+  hideSyncStatus();
+}
+
+function hideSyncStatus() {
+  const statusEl = document.getElementById('git-sync-status');
+  if (statusEl) statusEl.style.display = 'none';
+}
+
+// Verse dans le formulaire le contenu lu dans le dépôt.
+function applyPulledData(result) {
+  const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
+  if (activeSchema && activeSchema.fields) {
+    populateFormFromData(result.data, activeSchema.fields);
+  }
+
+  if (isMultiDoc) {
+    tabDataCache[activeTabIndex] = extractFormData();
+  }
+  updateLiveOutput();
+  refreshGraphIfActive();
+  displayWarnings(result.warnings);
 }
 
 async function handleGitPull() {
@@ -3811,12 +3907,26 @@ async function handleGitPull() {
 
   const pullBtn = document.getElementById('btn-git-pull');
 
+  // En amont de l'éditeur, cette lecture est l'étape qui l'ouvre : rien n'est
+  // encore chargé, et un dépôt refusé doit laisser l'utilisateur là où il peut
+  // corriger ce qu'il vient de saisir.
+  const fromHome = syncMode === 'read';
+
   if (!repoUrl || !sourceBranch || !targetPath) {
     showSyncStatus("Veuillez remplir tous les champs obligatoires (URL du Dépôt, Branche Source, et Fichier cible).", "danger");
     return;
   }
 
-  setSyncLoading(pullBtn, true, "Lecture en cours...");
+  const configId = fromHome ? syncHomeConfigId() : '';
+  if (fromHome && !configId) {
+    showSyncStatus(
+      "Aucun schéma n'est disponible pour éditer ce fichier : vérifiez les configurations déclarées sur le serveur.",
+      "danger"
+    );
+    return;
+  }
+
+  setSyncLoading(pullBtn, true, fromHome ? "Lecture du dépôt..." : "Lecture en cours...");
   showSyncStatus("Clonage et lecture du fichier cible dans le dépôt...", "info");
 
   try {
@@ -3831,25 +3941,46 @@ async function handleGitPull() {
       throw new Error(result.error || `Erreur serveur (HTTP ${response.status})`);
     }
 
-    if (result.mode === 'none') {
-      showSyncStatus(result.message || "Fichier introuvable.", "warning");
-    } else {
-      const modeLabel = result.mode === 'abstract' ? "Mode Abstrait (.formatter-abstract-values.yml)" : "Mode Classique";
-      showSyncStatus(`Succès : Configuration chargée avec succès (${modeLabel}) !`, "success");
-      
-      // Populate form
-      const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
-      if (activeSchema && activeSchema.fields) {
-        populateFormFromData(result.data, activeSchema.fields);
-      }
+    // Le dépôt a répondu : le schéma peut être chargé et l'éditeur affiché.
+    if (fromHome) {
+      await startWithoutProject(configId);
+      pendingSyncConfigId = null;
 
-      // Update cache & live output
-      if (isMultiDoc) {
-        tabDataCache[activeTabIndex] = extractFormData();
+      // Schéma illisible : l'écran d'erreur le dit déjà, et rien ne peut
+      // recevoir les valeurs qui viennent d'être lues.
+      if (!appSchema) {
+        showSyncStatus("Le schéma n'a pas pu être chargé : le fichier lu n'a pas été appliqué.", 'danger');
+        return;
       }
-      updateLiveOutput();
-      refreshGraphIfActive();
-      displayWarnings(result.warnings);
+    }
+
+    // Ces coordonnées sont celles d'un dépôt réellement lu : c'est ce qui ouvre
+    // l'écriture. Posées après le chargement du schéma, qui les remet à zéro.
+    repoContext = { repoUrl, sourceBranch, targetPath, configId: activeConfigId };
+    updateEditorActions();
+
+    if (result.mode === 'none') {
+      const message = result.message || 'Fichier introuvable dans le dépôt.';
+      showSyncStatus(message, 'warning');
+
+      // La fenêtre se referme : l'avertissement doit rester lisible dans l'éditeur.
+      if (fromHome) {
+        displayWarnings([
+          `${message} Le formulaire part vierge : le fichier sera créé à la première écriture.`
+        ]);
+        toggleSyncImportDrawer(false);
+        setStatus(`Dépôt lu — ${targetPath} à créer`, 'orange');
+      }
+      return;
+    }
+
+    const modeLabel = result.mode === 'abstract' ? "Mode Abstrait (.formatter-abstract-values.yml)" : "Mode Classique";
+    showSyncStatus(`Succès : Configuration chargée avec succès (${modeLabel}) !`, "success");
+    applyPulledData(result);
+
+    if (fromHome) {
+      toggleSyncImportDrawer(false);
+      setStatus(`${targetPath} lu depuis ${sourceBranch}`, 'green');
     }
   } catch (error) {
     showSyncStatus(`Erreur de Pull : ${error.message}`, "danger");

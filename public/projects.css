@@ -113,6 +113,21 @@
   color: #fbbf24;
 }
 
+/* Projet en cours d'ouverture directe : plus aucune question n'est posée, le
+   nœud cliqué porte donc lui-même l'état de l'opération. */
+.projects-node-busy {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+.projects-node-busy-hint {
+  margin-left: auto;
+  padding-left: 10px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .projects-node-loading,
 .projects-node-empty,
 .projects-node-error-inline {
@@ -178,6 +193,16 @@
 .projects-status-success { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.3); color: #34d399; }
 .projects-status-warning { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.3); color: #fbbf24; }
 .projects-status-danger  { background: rgba(239, 68, 68, 0.15);  border-color: rgba(239, 68, 68, 0.3);  color: #f87171; }
+
+/* Énumération de ce qu'une action détruit, à l'intérieur d'un encart d'état. */
+.projects-consequences {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.projects-consequences li + li {
+  margin-top: 4px;
+}
 
 .projects-diff {
   margin-top: 10px;

@@ -32,7 +32,18 @@
     sourceBranch: null,
     workBranch: null,
     manifest: null,
-    availableConfigs: []
+    availableConfigs: [],
+
+    // .formatter.yml préparé ou modifié côté serveur mais jamais poussé : soit
+    // la branche de travail n'existe pas encore sur la forge, soit la copie
+    // locale la prolonge d'un commit de paramètres.
+    pendingCommit: false,
+
+    // Branche de travail publiée sur la forge, et reconstruite depuis une autre
+    // branche source : la publication devra la remplacer.
+    workBranchExisted: false,
+    diverged: false,
+    pushForce: false
   };
 
   // La liste des forges est connue : l'accueil peut être rendu.
@@ -92,7 +103,14 @@
     }
   }
 
-  const LAYERS = ['git-login-modal', 'project-open-modal', 'project-setup-modal', 'project-push-modal'];
+  const LAYERS = [
+    'git-login-modal',
+    'project-open-modal',
+    'project-setup-modal',
+    'project-resync-modal',
+    'project-delete-modal',
+    'project-push-modal'
+  ];
 
   function isAnyLayerOpen() {
     return LAYERS.some(id => {
@@ -298,7 +316,7 @@
     if (node.kind === 'group') {
       item.addEventListener('click', () => toggleGroup(node, item, children, depth));
     } else {
-      item.addEventListener('click', () => startProjectOpen(node));
+      item.addEventListener('click', () => startProjectOpen(node, item));
     }
 
     return { item, children };
@@ -391,7 +409,80 @@
    * Ouverture d'un projet
    * ================================================================ */
 
-  async function startProjectOpen(project) {
+  // Le nœud cliqué porte l'état de l'ouverture : un projet déjà engagé s'ouvre
+  // sans modale, il n'y a donc aucune autre surface pour l'afficher.
+  function setNodeBusy(item, label) {
+    if (!item) return () => {};
+
+    item.classList.add('projects-node-busy');
+    const hint = document.createElement('span');
+    hint.className = 'projects-node-busy-hint';
+    hint.textContent = label;
+    item.appendChild(hint);
+
+    return () => {
+      item.classList.remove('projects-node-busy');
+      hint.remove();
+    };
+  }
+
+  /**
+   * Clic sur un projet. Un projet déjà en cours de travail impose sa branche
+   * source — inscrite dans son `.formatter.yml` — et s'ouvre donc directement.
+   * La branche n'est demandée que pour un projet jamais engagé.
+   */
+  async function startProjectOpen(project, item) {
+    const done = setNodeBusy(item, 'Lecture de l’état du projet…');
+
+    let projectState = null;
+    try {
+      projectState = await api(
+        `/api/git/project-state?provider=${encodeURIComponent(state.providerId)}`
+        + `&project=${encodeURIComponent(project.id)}`
+      );
+    } catch (error) {
+      done();
+      handleApiError(error, null);
+      if (error.code !== 'AUTH_REQUIRED' && typeof displayWarnings === 'function') {
+        displayWarnings([`Lecture de l'état du projet impossible — ${error.message}`]);
+      }
+      return;
+    }
+
+    if (!projectState.inProgress) {
+      done();
+      return askSourceBranch(project, projectState);
+    }
+
+    // Travail déjà engagé : on ouvre, sans rien demander.
+    try {
+      const result = await api('/api/git/open', {
+        method: 'POST',
+        body: {
+          provider: state.providerId,
+          project: project.id,
+          sourceBranch: projectState.sourceBranch || undefined
+        }
+      });
+
+      if (result.needsSetup) {
+        openSetupWizard(result);
+        return;
+      }
+
+      await applyOpenedProject(result);
+    } catch (error) {
+      handleApiError(error, null);
+      if (error.code !== 'AUTH_REQUIRED' && typeof displayWarnings === 'function') {
+        displayWarnings([`Ouverture du projet impossible — ${error.message}`]);
+      }
+    } finally {
+      done();
+    }
+  }
+
+  // Projet jamais engagé : la base reste à choisir.
+  async function askSourceBranch(project, projectState) {
     state.pending = project;
 
     $('project-open-name').textContent = project.label || project.name;
@@ -399,31 +490,50 @@
       `Le clone se fait depuis cette branche, puis l'édition se poursuit sur la branche de travail « ${state.defaultWorkBranch} ».`;
     hideStatus('project-open-status');
 
-    const select = $('project-open-branch');
-    select.innerHTML = '<option>Chargement des branches…</option>';
-    select.disabled = true;
     toggleModal('project-open-modal', true);
 
     try {
-      const result = await api(`/api/git/branches?provider=${encodeURIComponent(state.providerId)}&project=${encodeURIComponent(project.id)}`);
-      select.innerHTML = '';
-      result.branches.forEach(branch => {
-        const option = document.createElement('option');
-        option.value = branch.name;
-        option.textContent = branch.isDefault ? `${branch.name} (par défaut)` : branch.name;
-        if (branch.name === result.defaultBranch) option.selected = true;
-        select.appendChild(option);
-      });
-      select.disabled = false;
-
+      const result = await fillRemoteBranches($('project-open-branch'), project.id, projectState && projectState.sourceBranch);
       if (result.branches.length === 0) {
-        select.innerHTML = '<option value="">Aucune branche disponible</option>';
         showStatus('project-open-status', 'Ce dépôt ne contient aucune branche exploitable.', 'warning');
       }
     } catch (error) {
-      select.innerHTML = '';
       handleApiError(error, 'project-open-status');
     }
+  }
+
+  /**
+   * Remplit un sélecteur avec les branches **de la forge**, jamais des branches
+   * locales : c'est la seule liste que tous les utilisateurs voient à
+   * l'identique. La branche de travail en est exclue côté serveur.
+   */
+  async function fillRemoteBranches(select, projectId, preferred) {
+    select.innerHTML = '<option>Chargement des branches…</option>';
+    select.disabled = true;
+
+    const result = await api(
+      `/api/git/branches?provider=${encodeURIComponent(state.providerId)}&project=${encodeURIComponent(projectId)}`
+    );
+
+    select.innerHTML = '';
+    if (result.branches.length === 0) {
+      select.innerHTML = '<option value="">Aucune branche disponible</option>';
+      return result;
+    }
+
+    result.branches.forEach(branch => {
+      const option = document.createElement('option');
+      option.value = branch.name;
+      option.textContent = branch.isDefault ? `${branch.name} (par défaut)` : branch.name;
+      select.appendChild(option);
+    });
+
+    const target = [preferred, result.defaultBranch]
+      .find(name => name && result.branches.some(branch => branch.name === name));
+    if (target) select.value = target;
+
+    select.disabled = false;
+    return result;
   }
 
   async function confirmProjectOpen() {
@@ -456,22 +566,20 @@
   }
 
   /* ================================================================ *
-   * Assistant d'initialisation (.formatter.yml absent)
+   * Paramètres du projet
+   *
+   * Une seule fenêtre pour les deux moments de la vie de `.formatter.yml` :
+   * l'initialisation d'un projet qui n'en a pas, et la modification des
+   * paramètres d'un projet ouvert. Les champs sont les mêmes, seul le contrat
+   * change — d'où ce mode.
    * ================================================================ */
 
-  function openSetupWizard(openResult) {
-    state.pending = openResult.project;
-    state.sourceBranch = openResult.sourceBranch;
-    state.availableConfigs = openResult.availableConfigs || [];
+  let setupMode = 'create';
 
-    $('project-setup-intro').innerHTML =
-      `Le projet <strong>${escapeHtml(openResult.project.name)}</strong> ne contient pas encore de `
-      + `<code>${escapeHtml(openResult.manifestPath)}</code>. Indiquez sur quoi il se base : ce fichier sera commité `
-      + `sur la branche <strong>${escapeHtml(openResult.workBranch)}</strong>.`;
-
+  function fillConfigSelect(configs, selectedId) {
     const configSelect = $('setup-config');
     configSelect.innerHTML = '';
-    state.availableConfigs.forEach(config => {
+    configs.forEach(config => {
       const option = document.createElement('option');
       option.value = config.id;
       option.textContent = `${config.name} (${config.id})`;
@@ -479,10 +587,77 @@
       configSelect.appendChild(option);
     });
 
+    // Une configuration retirée de l'instance ne doit pas être remplacée en
+    // silence : elle reste affichée, et le serveur refusera l'enregistrement
+    // tant qu'une configuration connue n'aura pas été choisie.
+    if (selectedId && !configs.some(config => config.id === selectedId)) {
+      const orphan = document.createElement('option');
+      orphan.value = selectedId;
+      orphan.textContent = `${selectedId} (inconnue de cette instance)`;
+      orphan.dataset.supportsRef = '1';
+      configSelect.insertBefore(orphan, configSelect.firstChild);
+    }
+    if (selectedId) configSelect.value = selectedId;
+  }
+
+  // Projet sans `.formatter.yml` : le fichier est à créer.
+  function openSetupWizard(openResult) {
+    setupMode = 'create';
+    state.pending = openResult.project;
+    state.sourceBranch = openResult.sourceBranch;
+    state.availableConfigs = openResult.availableConfigs || [];
+
+    $('project-setup-title').textContent = '⚙️ Initialiser le projet';
+    $('btn-project-setup-confirm').textContent = 'Créer .formatter.yml et poursuivre';
+    $('project-setup-intro').innerHTML =
+      `Le projet <strong>${escapeHtml(openResult.project.name)}</strong> ne contient pas encore de `
+      + `<code>${escapeHtml(openResult.manifestPath)}</code>. Indiquez sur quoi il se base : ce fichier est préparé `
+      + `pour la branche <strong>${escapeHtml(openResult.workBranch)}</strong>, qui ne sera créée sur la forge `
+      + `qu'à votre première publication.`;
+
+    fillConfigSelect(state.availableConfigs, '');
+    $('setup-ref').value = '';
     updateSetupRefVisibility();
     $('setup-output').value = '';
+    $('setup-format').value = '';
+    $('setup-keep-empty').checked = false;
+
     hideStatus('project-setup-status');
     toggleModal('project-setup-modal', true);
+  }
+
+  /**
+   * Projet ouvert : les mêmes paramètres, pré-remplis avec le manifeste en
+   * place. Le schéma, le fichier généré et son format se changent ici — le
+   * sélecteur de configuration de l'en-tête est masqué tant qu'un projet est
+   * ouvert, puisque c'est `.formatter.yml` qui décide.
+   */
+  function openSettingsModal() {
+    if (!state.project || !state.manifest) return;
+    setupMode = 'edit';
+
+    $('project-setup-title').textContent = '⚙️ Paramètres du projet';
+    $('btn-project-setup-confirm').textContent = 'Enregistrer les paramètres';
+    $('project-setup-intro').innerHTML =
+      `Paramètres inscrits dans <code>${escapeHtml(state.manifestPath)}</code> pour `
+      + `<strong>${escapeHtml(state.project.label || state.project.name)}</strong>. Ils sont partagés par tous les `
+      + `participants et ne partent sur la forge qu'à la prochaine publication. Changer le fichier généré y `
+      + `déplace aussi les valeurs déjà saisies.`;
+
+    fillConfigSelect(state.availableConfigs, state.manifest.config.id);
+    $('setup-ref').value = state.manifest.config.ref || '';
+    updateSetupRefVisibility();
+    $('setup-output').value = state.manifest.output.path || '';
+    $('setup-format').value = state.manifest.output.format || '';
+
+    // L'état affiché dans le panneau de sortie est ce que l'utilisateur a sous
+    // les yeux : c'est lui qui sera inscrit dans le manifeste.
+    const keepEmpty = document.getElementById('chk-keep-empty');
+    $('setup-keep-empty').checked = keepEmpty ? !!keepEmpty.checked : !!state.manifest.output.keepEmpty;
+
+    hideStatus('project-setup-status');
+    toggleModal('project-setup-modal', true);
+    $('setup-output').focus();
   }
 
   // La branche du schéma n'a de sens que pour une configuration servie par Git.
@@ -493,45 +668,101 @@
     $('setup-ref-group').style.display = supportsRef ? '' : 'none';
   }
 
-  async function confirmSetup() {
-    const button = $('btn-project-setup-confirm');
+  function collectSetupForm() {
     const outputPath = $('setup-output').value.trim();
+    if (!outputPath) return null;
 
-    if (!outputPath) {
-      return showStatus('project-setup-status', 'Indiquez le chemin du fichier de configuration à générer.', 'danger');
-    }
-
-    const manifest = {
+    return {
       version: 1,
       config: {
         id: $('setup-config').value,
         ref: $('setup-ref-group').style.display === 'none' ? '' : $('setup-ref').value.trim()
       },
-      output: { path: outputPath }
+      output: {
+        path: outputPath,
+        // Vide : le serveur déduit le format de l'extension.
+        format: $('setup-format').value,
+        keepEmpty: $('setup-keep-empty').checked
+      }
     };
+  }
 
-    setBusy(button, true, 'Initialisation…');
-    showStatus('project-setup-status', 'Écriture et publication de .formatter.yml…', 'info');
+  async function confirmSetup() {
+    const button = $('btn-project-setup-confirm');
+    const manifest = collectSetupForm();
+
+    if (!manifest) {
+      return showStatus('project-setup-status', 'Indiquez le chemin du fichier de configuration à générer.', 'danger');
+    }
+
+    const editing = setupMode === 'edit';
+    const target = editing ? state.project : state.pending;
+    if (!target) return;
+
+    // Le formulaire est rechargé après l'enregistrement. Changer de schéma le
+    // reconstruit entièrement : la saisie en cours n'y survivrait pas, et cela
+    // doit être dit avant. Pour tout le reste, elle est réinjectée telle quelle.
+    const configChanged = editing && (
+      manifest.config.id !== state.manifest.config.id
+      || manifest.config.ref !== (state.manifest.config.ref || '')
+    );
+    if (configChanged && !confirm(
+      'Changer la configuration de référence recharge le formulaire depuis le nouveau schéma : '
+      + 'votre saisie en cours non publiée sera perdue. Continuer ?'
+    )) {
+      return;
+    }
+
+    // Même collecte que le brouillon partagé : elle vaut aussi pour le mode
+    // visuel et conserve les champs masqués par une condition.
+    const draft = (editing && !configChanged && typeof collectCurrentValues === 'function')
+      ? collectCurrentValues()
+      : null;
+
+    setBusy(button, true, editing ? 'Enregistrement…' : 'Initialisation…');
+    showStatus(
+      'project-setup-status',
+      editing ? 'Mise à jour de .formatter.yml…' : 'Préparation de .formatter.yml…',
+      'info'
+    );
 
     try {
-      await api('/api/git/setup', {
+      const saved = await api(editing ? '/api/git/settings' : '/api/git/setup', {
         method: 'POST',
         body: {
           provider: state.providerId,
-          project: state.pending.id,
+          project: target.id,
           sourceBranch: state.sourceBranch,
           manifest
         }
       });
 
-      // On rouvre le projet : le serveur relit le manifeste qu'il vient d'écrire.
+      // Le manifeste a disparu du dépôt entre-temps : il n'y a rien à modifier,
+      // c'est une initialisation.
+      if (saved.needsSetup) {
+        openSetupWizard(saved);
+        return;
+      }
+
+      // On rouvre le projet : le serveur relit le manifeste qu'il vient d'écrire,
+      // recharge le bon schéma et repeuple le formulaire avec les valeurs — y
+      // compris quand elles viennent de changer de chemin.
       const opened = await api('/api/git/open', {
         method: 'POST',
-        body: { provider: state.providerId, project: state.pending.id, sourceBranch: state.sourceBranch }
+        body: { provider: state.providerId, project: target.id, sourceBranch: state.sourceBranch }
       });
 
       toggleModal('project-setup-modal', false);
-      await applyOpenedProject(opened);
+      await applyOpenedProject(opened, draft ? { values: draft } : {});
+
+      if (editing) {
+        setProjectStatus(
+          saved.changed
+            ? 'Paramètres enregistrés — ils partiront sur la forge à la prochaine publication.'
+            : 'Paramètres inchangés.',
+          saved.changed ? 'success' : 'info'
+        );
+      }
     } catch (error) {
       handleApiError(error, 'project-setup-status');
     } finally {
@@ -545,9 +776,11 @@
 
   /**
    * @param {object} result Réponse de /api/git/open.
-   * @param {{restoreView?: boolean}} options `restoreView` rejoue la vue
-   *        demandée par le lien reçu (mode, onglet, objet ouvert) une fois le
-   *        formulaire peuplé.
+   * @param {{restoreView?: boolean, values?: object}} options `restoreView` rejoue
+   *        la vue demandée par le lien reçu (mode, onglet, objet ouvert) une fois
+   *        le formulaire peuplé. `values` impose les valeurs à réinjecter, pour
+   *        qu'un enregistrement de paramètres ne remplace pas un brouillon en
+   *        cours par le contenu du dépôt.
    */
   async function applyOpenedProject(result, options = {}) {
     state.project = result.project;
@@ -555,6 +788,10 @@
     state.workBranch = result.workBranch;
     state.manifest = result.manifest;
     state.availableConfigs = result.availableConfigs || [];
+    // .formatter.yml préparé ou modifié côté serveur, pas encore publié.
+    state.pendingCommit = !!result.pendingCommit;
+    state.workBranchExisted = !!result.workBranchExisted;
+    state.diverged = !!result.diverged;
 
     closeAllLayers();
     if (window.AppViews) AppViews.showEditor();
@@ -577,7 +814,9 @@
     const keepEmpty = document.getElementById('chk-keep-empty');
     if (keepEmpty) keepEmpty.checked = !!result.manifest.output.keepEmpty;
 
-    const values = result.values || parseExistingOutput(result.outputContent, result.manifest.output.format);
+    const values = options.values
+      || result.values
+      || parseExistingOutput(result.outputContent, result.manifest.output.format);
     if (values) {
       const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
       if (activeSchema && activeSchema.fields) {
@@ -598,9 +837,24 @@
 
     connectRealtime();
 
-    const origin = result.values
-      ? `valeurs rechargées depuis ${result.valuesFrom}`
-      : (values ? 'valeurs reprises du fichier existant' : 'nouveau fichier');
+    const origin = options.values
+      ? 'saisie en cours conservée'
+      : (result.values
+        ? `valeurs rechargées depuis ${result.valuesFrom}`
+        : (values ? 'valeurs reprises du fichier existant' : 'nouveau fichier'));
+
+    if (state.pendingCommit) {
+      setProjectStatus(
+        state.workBranchExisted
+          ? `Projet ouvert — ${origin}. Paramètres modifiés et non publiés : ils partiront avec vos prochains `
+            + `changements.`
+          : `Projet ouvert — ${origin}. Configuration préparée localement : la branche ${state.workBranch} `
+            + `sera créée sur la forge à votre première publication.`,
+        'info'
+      );
+      return;
+    }
+
     setProjectStatus(`Projet ouvert — ${origin}.`, 'success');
   }
 
@@ -680,6 +934,27 @@
           true
         );
       },
+
+      // Quelqu'un a supprimé la copie de travail du serveur : il n'y a plus rien
+      // derrière ce formulaire. Continuer à saisir n'aurait aucun effet, et
+      // publier repartirait d'un clone tout neuf : le projet se ferme.
+      onReset: data => {
+        const author = data.name || data.username;
+        // Un aperçu de publication ou une fenêtre de paramètres restée ouverte
+        // porterait sur une copie qui n'existe plus.
+        closeAllLayers();
+        leaveProject();
+        if (typeof displayWarnings === 'function') {
+          displayWarnings([
+            author
+              ? `${author} a supprimé la copie locale de ce projet : il a été fermé et vos `
+                + `modifications non publiées sont perdues. Rouvrez-le pour repartir de la forge.`
+              : `La copie locale de ce projet a été supprimée : il a été fermé et vos modifications `
+                + `non publiées sont perdues. Rouvrez-le pour repartir de la forge.`
+          ]);
+        }
+      },
+
       onStatus: onRealtimeStatus
     });
   }
@@ -752,20 +1027,6 @@
     }
   }
 
-  async function copyShareLink() {
-    if (!state.project || !window.AppRouter) return;
-
-    try {
-      await AppRouter.copy(AppRouter.shareUrl());
-      setProjectStatus(
-        'Lien copié — il rouvre ce projet à l’endroit exact où vous êtes.',
-        'success'
-      );
-    } catch (error) {
-      setProjectStatus(`Copie impossible : ${error.message}`, 'danger');
-    }
-  }
-
   /* ================================================================ *
    * Barre de projet, publication
    * ================================================================ */
@@ -786,8 +1047,17 @@
     nameLink.textContent = state.project.label || state.project.name;
     nameLink.href = state.project.webUrl || '#';
 
+    let pending = '';
+    if (state.pendingCommit && !state.workBranchExisted) {
+      pending = ' <span title="La branche de travail n’existe pas encore sur la forge">(à créer)</span>';
+    } else if (state.diverged) {
+      pending = ' <span title="Branche reconstruite sur cette branche source : publier remplacera la version publiée">(à remplacer)</span>';
+    } else if (state.pendingCommit) {
+      pending = ' <span title="Paramètres modifiés côté serveur, pas encore publiés sur la forge">(paramètres à publier)</span>';
+    }
+
     $('project-bar-meta').innerHTML =
-      `<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>`
+      `<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>${pending}`
       + ` · <span title="Fichier généré">${escapeHtml(state.manifest.output.path)}</span>`;
   }
 
@@ -813,6 +1083,170 @@
     };
   }
 
+  /* ================================================================ *
+   * Resynchronisation depuis une autre branche
+   * ================================================================ */
+
+  /**
+   * Rebase la branche de travail sur une autre branche de la forge : contenu et
+   * valeurs relus depuis celle-ci, `.formatter.yml` conservé avec sa nouvelle
+   * base. Rien n'est envoyé : le remplacement de la branche publiée est demandé
+   * à la publication suivante.
+   */
+  async function openResyncModal() {
+    if (!state.project) return;
+
+    $('project-resync-intro').innerHTML =
+      `La branche de travail <code>${escapeHtml(state.workBranch)}</code> est actuellement basée sur `
+      + `<code>${escapeHtml(state.sourceBranch)}</code>. Choisissez la branche sur laquelle la reconstruire : `
+      + `le formulaire sera rechargé avec le contenu de celle-ci.`;
+
+    hideStatus('project-resync-status');
+    const warning = $('project-resync-warning');
+    warning.style.display = 'none';
+    toggleModal('project-resync-modal', true);
+
+    try {
+      await fillRemoteBranches($('project-resync-branch'), state.project.id, state.sourceBranch);
+
+      // Une branche de travail déjà publiée ne pourra pas être avancée : elle
+      // sera remplacée. L'utilisateur doit le savoir avant de resynchroniser.
+      if (state.workBranchExisted) {
+        warning.innerHTML =
+          `<code>${escapeHtml(state.workBranch)}</code> existe sur la forge : après resynchronisation, publier `
+          + `<strong>remplacera</strong> cette branche (l'historique actuel de la branche de travail sera perdu). `
+          + `Une confirmation vous sera demandée au moment de publier.`;
+        warning.style.display = 'block';
+      }
+    } catch (error) {
+      handleApiError(error, 'project-resync-status');
+    }
+  }
+
+  async function confirmResync() {
+    const button = $('btn-project-resync-confirm');
+    const sourceBranch = $('project-resync-branch').value;
+    if (!state.project || !sourceBranch) return;
+
+    setBusy(button, true, 'Resynchronisation…');
+    showStatus('project-resync-status', `Reconstruction depuis ${sourceBranch}…`, 'info');
+
+    try {
+      const result = await api('/api/git/resync', {
+        method: 'POST',
+        body: { provider: state.providerId, project: state.project.id, sourceBranch }
+      });
+
+      toggleModal('project-resync-modal', false);
+
+      if (result.needsSetup) {
+        openSetupWizard(result);
+        return;
+      }
+
+      await applyOpenedProject(result);
+      setProjectStatus(
+        `Projet resynchronisé depuis ${sourceBranch}.`
+        + (result.diverged ? ` Publier remplacera la branche ${result.workBranch} sur la forge.` : ''),
+        result.diverged ? 'warning' : 'success'
+      );
+    } catch (error) {
+      handleApiError(error, 'project-resync-status');
+    } finally {
+      setBusy(button, false);
+    }
+  }
+
+  /* ================================================================ *
+   * Suppression de la copie de travail du serveur
+   * ================================================================ */
+
+  /**
+   * Efface le clone que le serveur conserve entre les requêtes. C'est la sortie
+   * de secours d'une copie dont plus personne ne veut : `.formatter.yml` préparé
+   * de travers, resynchronisation regrettée, saisie à ramener à ce que dit la
+   * branche. La forge n'est pas touchée et le projet est recloné à la prochaine
+   * ouverture.
+   */
+  function openDeleteModal() {
+    if (!state.project) return;
+
+    $('project-delete-intro').innerHTML =
+      `La copie de travail de <strong>${escapeHtml(state.project.label || state.project.name)}</strong> `
+      + `(<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>) `
+      + `sera effacée du serveur.`;
+
+    // La copie est partagée : ce qui n'a pas été publié n'existe que là, et
+    // disparaît pour tout le monde. L'énumération dépend donc de son état exact.
+    const losses = ['Votre saisie en cours et le brouillon partagé du salon.'];
+
+    if (state.pendingCommit && !state.workBranchExisted) {
+      losses.push(
+        `Le <code>.formatter.yml</code> préparé ici et jamais publié : l'assistant d'initialisation `
+        + `se relancera à la prochaine ouverture.`);
+    } else if (state.pendingCommit) {
+      losses.push(
+        `Les paramètres enregistrés mais pas encore publiés : le projet repartira du `
+        + `<code>.formatter.yml</code> présent sur <code>${escapeHtml(state.workBranch)}</code>.`);
+    }
+
+    if (state.diverged) {
+      losses.push(
+        `La resynchronisation en attente : <code>${escapeHtml(state.workBranch)}</code> restera telle `
+        + `qu'elle est publiée sur la forge, et ne sera plus remplacée.`);
+    }
+
+    losses.push('Le projet sera fermé, ici comme chez les autres participants.');
+
+    $('project-delete-consequences').innerHTML =
+      '<strong>Ce qui disparaît :</strong><ul class="projects-consequences">'
+      + losses.map(item => `<li>${item}</li>`).join('')
+      + '</ul>';
+
+    hideStatus('project-delete-status');
+    toggleModal('project-delete-modal', true);
+  }
+
+  async function confirmWorkspaceDelete() {
+    const button = $('btn-project-delete-confirm');
+    if (!state.project) return;
+
+    // Relevé avant la fermeture du projet, qui vide l'état.
+    const label = state.project.label || state.project.name;
+
+    setBusy(button, true, 'Suppression…');
+    showStatus('project-delete-status', 'Suppression de la copie locale…', 'info');
+
+    try {
+      const result = await api('/api/git/workspace/delete', {
+        method: 'POST',
+        body: {
+          provider: state.providerId,
+          project: state.project.id,
+          // Le serveur annonce la suppression aux participants : inutile de nous
+          // renvoyer ce que nous venons de demander.
+          clientId: window.FormatterRealtime ? FormatterRealtime.clientId() : null
+        }
+      });
+
+      toggleModal('project-delete-modal', false);
+      leaveProject();
+
+      const others = result.notified > 0
+        ? ` ${result.notified} autre(s) participant(s) ont été prévenus.`
+        : '';
+      if (typeof displayWarnings === 'function') {
+        displayWarnings([
+          `Copie locale de ${label} supprimée du serveur. La rouvrir la reclonera depuis la forge.${others}`
+        ]);
+      }
+    } catch (error) {
+      handleApiError(error, 'project-delete-status');
+    } finally {
+      setBusy(button, false);
+    }
+  }
+
   async function openPushModal() {
     if (!state.project) return;
 
@@ -820,10 +1254,18 @@
     $('project-push-diff').textContent = 'Calcul des modifications…';
     $('project-push-summary').textContent = '';
     hideStatus('project-push-status');
+    const confirmButton = $('btn-project-push-confirm');
+    confirmButton.textContent = 'Publier';
+    state.pushForce = false;
     toggleModal('project-push-modal', true);
 
     try {
       const result = await api('/api/git/diff', { method: 'POST', body: currentPayload() });
+
+      // Après une resynchronisation, publier remplace la branche publiée : le
+      // bouton le dit, et l'autorisation part explicitement avec la requête.
+      state.pushForce = !!result.diverged;
+      if (result.diverged) confirmButton.textContent = 'Publier et remplacer la branche';
 
       if (!result.hasChanges) {
         $('project-push-diff').textContent = '';
@@ -836,8 +1278,22 @@
       const newFiles = result.newFiles.length > 0
         ? `<br>Nouveaux fichiers : ${result.newFiles.map(file => `<code>${escapeHtml(file)}</code>`).join(', ')}`
         : '';
+      // Le manifeste préparé à l'initialisation, ou réécrit par la fenêtre des
+      // paramètres, est déjà commité localement : il n'apparaît donc pas dans le
+      // diff, mais partira avec cette publication.
+      const pending = result.pendingCommit
+        ? (state.workBranchExisted
+          ? `<br>Cette publication emporte aussi la mise à jour de <code>.formatter.yml</code>.`
+          : `<br>Cette publication crée la branche <code>${escapeHtml(state.workBranch)}</code>`
+            + ` sur la forge et y inclut <code>.formatter.yml</code>.`)
+        : '';
+      const diverged = result.diverged
+        ? `<br><strong>Attention :</strong> la branche <code>${escapeHtml(state.workBranch)}</code> a été`
+          + ` resynchronisée depuis <code>${escapeHtml(state.sourceBranch)}</code>. Publier <strong>remplacera</strong>`
+          + ` la version présente sur la forge, dont l'historique actuel sera perdu.`
+        : '';
       $('project-push-summary').innerHTML =
-        `Destination : <code>${escapeHtml(state.workBranch)}</code>${newFiles}`;
+        `Destination : <code>${escapeHtml(state.workBranch)}</code>${newFiles}${pending}${diverged}`;
       $('project-push-diff').textContent = result.patch || result.stat || '(fichiers entièrement nouveaux)';
     } catch (error) {
       $('project-push-diff').textContent = '';
@@ -853,7 +1309,13 @@
     try {
       const result = await api('/api/git/push', {
         method: 'POST',
-        body: { ...currentPayload(), message: $('project-push-message').value.trim() }
+        body: {
+          ...currentPayload(),
+          message: $('project-push-message').value.trim(),
+          // Autorisation de remplacer la branche de travail, accordée par le
+          // seul fait d'avoir confirmé l'aperçu qui l'annonçait.
+          force: state.pushForce === true
+        }
       });
 
       if (!result.pushed) {
@@ -861,12 +1323,25 @@
         return;
       }
 
+      // La branche est désormais publiée et alignée : la barre de projet ne doit
+      // plus l'annoncer comme « à créer », « à remplacer » ni porteuse de
+      // paramètres en attente.
+      if (state.pendingCommit || state.diverged) {
+        state.pendingCommit = false;
+        state.diverged = false;
+        state.workBranchExisted = true;
+        renderProjectBar();
+      }
+
       const link = result.mergeRequestUrl
         ? ` <a href="${result.mergeRequestUrl}" target="_blank" rel="noopener" class="projects-link">Créer la merge request ↗</a>`
         : '';
+      const created = result.workBranchCreated
+        ? ' Branche créée sur la forge.'
+        : (result.workBranchReplaced ? ' Branche remplacée sur la forge.' : '');
       showStatus(
         'project-push-status',
-        `Publié sur <code>${escapeHtml(result.workBranch)}</code> (${escapeHtml(result.commit || '')}).${link}`,
+        `Publié sur <code>${escapeHtml(result.workBranch)}</code> (${escapeHtml(result.commit || '')}).${created}${link}`,
         'success',
         true
       );
@@ -885,6 +1360,10 @@
     state.manifest = null;
     state.sourceBranch = null;
     state.workBranch = null;
+    state.pendingCommit = false;
+    state.workBranchExisted = false;
+    state.diverged = false;
+    state.pushForce = false;
     document.body.classList.remove('project-open');
 
     const bar = $('project-bar');
@@ -1198,8 +1677,15 @@
     $('setup-config').addEventListener('change', updateSetupRefVisibility);
     $('btn-project-setup-confirm').addEventListener('click', confirmSetup);
 
-    const shareButton = $('btn-project-share');
-    if (shareButton) shareButton.addEventListener('click', copyShareLink);
+    $('btn-project-settings').addEventListener('click', openSettingsModal);
+
+    $('btn-project-resync').addEventListener('click', openResyncModal);
+    $('btn-close-project-resync').addEventListener('click', () => toggleModal('project-resync-modal', false));
+    $('btn-project-resync-confirm').addEventListener('click', confirmResync);
+
+    $('btn-project-delete').addEventListener('click', openDeleteModal);
+    $('btn-close-project-delete').addEventListener('click', () => toggleModal('project-delete-modal', false));
+    $('btn-project-delete-confirm').addEventListener('click', confirmWorkspaceDelete);
 
     $('btn-project-diff').addEventListener('click', openPushModal);
     $('btn-project-push').addEventListener('click', openPushModal);
@@ -1255,8 +1741,7 @@
       branch: state.manifest.config.ref || ''
     } : null),
 
-    close: closeProject,
-    shareLink: copyShareLink
+    close: closeProject
   };
 
   if (document.readyState === 'loading') {

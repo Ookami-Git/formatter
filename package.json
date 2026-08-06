@@ -3,15 +3,21 @@
   "version": "1.7.0",
   "description": "Dynamic web form generator from Kubernetes ConfigMap / JSON / YAML config",
   "main": "server.js",
+  "packageManager": "pnpm@11.20.0+sha512.9a6f330a95b66446ea088faf1521405a8a01f07fde7124cc9958dfed52d4bb436737e65b08f85f37b46fcba375092558ac51262b816844b22f63406ed166bfee",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
+    "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('pnpm/'))throw new Error('Ce projet utilise pnpm. Lancez: corepack enable pnpm, puis pnpm install (npm/yarn regenereraient un lockfile non durci).')\"",
     "start": "node server.js",
-    "test": "node test_transform.js"
+    "test": "node test_transform.js",
+    "audit": "pnpm audit --prod --audit-level=moderate"
   },
   "dependencies": {
     "@cdktf/hcl2json": "^0.21.0",
     "@fortawesome/fontawesome-free": "^6.7.2",
-    "express": "^4.19.2",
+    "express": "^4.22.2",
     "https-proxy-agent": "^9.1.0",
-    "js-yaml": "^4.1.0"
+    "js-yaml": "^4.3.1"
   }
 }

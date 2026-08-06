@@ -1180,25 +1180,19 @@ code[class*="language-"] {
   display: none !important;
 }
 
-/* Git Sync Panel Styling */
-#btn-toggle-sync {
+/* Écriture vers un dépôt non déclaré : c'est l'action qui compte dans l'en-tête
+   quand un tel dépôt a été lu — l'import manuel reste un bouton discret. */
+#btn-push-repo {
   border-color: rgba(99, 102, 241, 0.35);
   background-color: rgba(99, 102, 241, 0.08);
   color: #c7d2fe;
 }
 
-#btn-toggle-sync:hover {
+#btn-push-repo:hover {
   background-color: rgba(99, 102, 241, 0.16);
   border-color: rgba(99, 102, 241, 0.6);
   color: #fff;
   box-shadow: 0 0 12px rgba(99, 102, 241, 0.15);
-}
-
-#btn-toggle-sync.active {
-  background-color: var(--color-primary) !important;
-  border-color: var(--color-primary-hover) !important;
-  color: #fff !important;
-  box-shadow: 0 0 12px rgba(99, 102, 241, 0.4) !important;
 }
 
 .loading-spin {

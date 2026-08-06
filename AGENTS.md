@@ -17,7 +17,8 @@ Ce projet est un générateur de formulaire dynamique Single Page Application (S
   - `./public/app.js` : Logique principale du client (rendu dynamique du formulaire, validation des champs, gestion des onglets multi-documents, requêtes pour `optionsUrl`, gestion des conditions de visibilité).
   - `./public/lib/transform-engine.js` : Moteur d'évaluation récursif pour la couche d'abstraction (`outputTemplate`). Gère les interpolations de variables `${expression}`, les conditions `$if`, et les boucles `$repeat`.
 - **Déploiement et CI/CD :**
-  - `./Dockerfile` : Configuration de l'image Docker multi-stage basée sur Node.js 20-alpine.
+  - `./Dockerfile` : Configuration de l'image Docker multi-stage basée sur Node.js 22-alpine (étape `deps` qui installe les dépendances avec pnpm, puis étape `runner` sans gestionnaire de paquets).
+  - `./pnpm-workspace.yaml` : Réglages de durcissement de la chaîne d'approvisionnement (quarantaine `minimumReleaseAge`, `allowBuilds` vide). Depuis pnpm 11, ces réglages ne sont **pas** lus depuis `.npmrc`.
   - `./helm/` : Chart Helm pour déploiement Kubernetes.
   - `./k8s/deployment.yaml` : Manifestes Kubernetes bruts.
   - `./.github/workflows/docker-publish.yml` : Workflow CI/CD de build et push sur GitHub Container Registry (GHCR).
@@ -32,7 +33,12 @@ Ce projet est un générateur de formulaire dynamique Single Page Application (S
    - L'application ne doit JAMAIS persister ou stocker de tokens, mots de passe ou URLs de dépôts privés sur le serveur ou dans les configurations locales. Tout doit être saisi en live par l'utilisateur et transiter de manière éphémère dans les requêtes API.
 3. **Documentation & Synchronisation :**
    - **Règle absolue :** À chaque modification, correction ou ajout de fonctionnalité, vous devez **mettre à jour** le fichier `./README.md` pour y documenter le changement (nouvelles variables d'environnement, annotations, etc.).
-4. **Qualité et Rétrocompatibilité :**
+4. **Gestion des dépendances (pnpm uniquement) :**
+   - Le projet est verrouillé sur **pnpm** (`corepack enable pnpm` puis `pnpm install`). `npm install` et `yarn install` sont bloqués par un script `preinstall` : ils régénéreraient un lockfile qui contourne le durcissement. Ne jamais commiter de `package-lock.json` ni de `yarn.lock`.
+   - Le script `preinstall` de `package.json` est exécuté par `/bin/sh` : son message d'erreur ne doit contenir **ni backtick ni `$(...)`**. Entre guillemets doubles, `sh` les interprète comme des substitutions de commande — une mention de `pnpm install` dans le texte d'aide se relançait réellement à chaque `preinstall`, provoquant une cascade infinie qui faisait tomber le build Docker. Écrire les commandes en clair, sans quoting.
+   - Si une installation échoue sur `strictDepBuilds` (dépendance réclamant un script `preinstall`/`postinstall`), c'est un **signal d'alarme de compromission** : lire le script avant tout, ne jamais l'ajouter à `allowBuilds` pour débloquer la CI.
+   - Toute nouvelle dépendance doit être justifiée : `pnpm audit --prod` doit rester vert.
+5. **Qualité et Rétrocompatibilité :**
    - Préservez le support des formats existants (JSON, YAML, Terraform HCL).
    - Veillez à ce que le moteur de transformation (`transform-engine.js`) conserve les types de données natifs (nombres, booléens) lors de l'évaluation des expressions.
 

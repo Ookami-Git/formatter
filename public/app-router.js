@@ -270,38 +270,6 @@
     });
   });
 
-  /* ================================================================ *
-   * Partage
-   * ================================================================ */
-
-  function shareUrl() {
-    syncView();
-    return window.location.href;
-  }
-
-  function copy(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text);
-    }
-    // Contexte non sécurisé (HTTP interne) : repli sur la sélection masquée.
-    return new Promise((resolve, reject) => {
-      const area = document.createElement('textarea');
-      area.value = text;
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      try {
-        if (document.execCommand('copy')) resolve();
-        else reject(new Error('Copie refusée par le navigateur.'));
-      } catch (error) {
-        reject(error);
-      } finally {
-        document.body.removeChild(area);
-      }
-    });
-  }
-
   // Instantané pris avant tout rendu : c'est lui qui porte l'intention du lien
   // d'origine, que les rendus intermédiaires réécrivent ensuite.
   const initial = current();
@@ -316,8 +284,6 @@
     syncView,
     applyView,
     onNavigate,
-    shareUrl,
-    copy,
     get isApplying() { return applying; }
   };
 })();

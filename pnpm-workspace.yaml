@@ -1,0 +1,41 @@
+# Configuration pnpm - durcissement de la chaîne d'approvisionnement.
+#
+# Depuis pnpm 11, seuls les réglages d'authentification et de registry sont lus
+# depuis .npmrc : tout le reste doit être déclaré ici.
+
+# --- Quarantaine des versions fraîchement publiées ---------------------------
+# Délai minimum (en MINUTES) entre la publication d'une version sur le registry
+# et son installation. 4320 = 3 jours.
+# C'est la protection principale contre les compromissions de comptes
+# mainteneurs (type worm Shai-Hulud/keyv du 04/08/2026) : ces attaques sont
+# détectées et les versions dépubliées en quelques heures, bien avant ce délai.
+# Le défaut pnpm 11 est de 1440 (24 h) ; on est volontairement plus strict.
+#
+# Arbitrage : ne pas monter au-delà de ~3 jours sans raison. Une quarantaine
+# trop longue retarde aussi les CORRECTIFS de sécurité (une fenêtre de 7 jours
+# rendait js-yaml@4.3.1, patch de GHSA-52cp-r559-cp3m, inatteignable).
+# En cas de CVE critique à appliquer immédiatement, utiliser l'échappatoire
+# ciblée plutôt que de baisser le seuil global :
+#   minimumReleaseAgeExclude:
+#     - js-yaml
+minimumReleaseAge: 4320
+
+# Échec franc de l'installation si aucune version ne satisfait le délai,
+# plutôt qu'un repli silencieux sur une version plus ancienne.
+minimumReleaseAgeStrict: true
+
+# Refuse les paquets dont les métadonnées registry n'ont pas d'horodatage
+# (on ne peut pas vérifier leur âge, donc on ne les installe pas).
+minimumReleaseAgeIgnoreMissingTime: false
+
+# --- Blocage des scripts de cycle de vie des dépendances ---------------------
+# Le vecteur d'exécution utilisé par ces attaques est le hook `preinstall`.
+# Map vide = AUCUNE dépendance n'est autorisée à exécuter de script
+# preinstall/install/postinstall. Ce projet n'a aucun module natif, donc rien
+# à compiler : toute dépendance qui réclamerait un build est une anomalie.
+allowBuilds: {}
+
+# Fait échouer l'installation (au lieu d'un simple avertissement) si une
+# dépendance introduit un script de build non approuvé. C'est le signal
+# d'alarme : ne jamais l'ajouter à allowBuilds sans avoir lu le script.
+strictDepBuilds: true
