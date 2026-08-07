@@ -66,73 +66,392 @@ body {
   min-height: 600px;
 }
 
-/* Header */
+/* ══════════════════════════════════════════════════════════════════════════
+   EN-TÊTE UNIQUE
+
+   Trois zones et rien de plus : ce qui est édité (à gauche), la vue (au
+   centre), l'action du moment (à droite). Tout ce qui est rare ou risqué
+   descend dans le menu « … » : la barre ne montre jamais deux chemins pour
+   la même chose.
+   ══════════════════════════════════════════════════════════════════════════ */
+/* ── Étages de l'application ──
+   0–80    intérieur du canvas graphique (nœuds, liens, barre d'outils, pastille
+           de validation, infobulles de contrainte)
+   89–90   en-tête et zone de messages
+   100+    voiles, tiroirs et modales
+
+   `position: relative` n'est pas décoratif ici : sur un élément statique, le
+   `z-index` est purement ignoré. L'en-tête portait un `z-index` sans position,
+   donc sans effet — et comme son `backdrop-filter` crée tout de même un contexte
+   d'empilement, le menu « … » qu'il contient restait enfermé au niveau de
+   l'en-tête, sous les pastilles du canvas qui suivent dans le document. */
 .app-header {
+  position: relative;
+  z-index: 90;
   background: rgba(9, 13, 22, 0.8);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-color);
-  padding: 16px 32px;
-  z-index: 10;
-}
-
-.header-main {
-  max-width: 1600px;
-  margin: 0 auto;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.brand {
+  padding: 10px 24px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 20px;
 }
 
-.logo-icon {
-  font-size: 28px;
-  background: linear-gradient(135deg, #6366f1, #3b82f6);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 2px 10px rgba(99, 102, 241, 0.3));
+/* ── 1. Ce qui est édité ── */
+.hdr-context {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
 }
 
-.brand-text h1 {
-  font-size: 1.25rem;
+/* Sortie unique de l'éditeur : cette flèche remplace à la fois l'ancien
+   bouton « Accueil » et la croix « Fermer le projet ». */
+.hdr-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.hdr-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+.hdr-back:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.hdr-identity {
+  min-width: 0;
+}
+
+.hdr-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hdr-mark {
+  font-size: 15px;
+  line-height: 1;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 8px rgba(99, 102, 241, 0.35));
+}
+
+.hdr-title-line h1 {
+  font-size: 0.98rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hdr-forge-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: color var(--transition-fast);
+}
+
+.hdr-forge-link svg {
+  width: 13px;
+  height: 13px;
+}
+
+.hdr-forge-link:hover {
+  color: var(--color-primary-hover);
+}
+
+/* Une seule ligne de contexte : branches, fichier généré, schéma, source. */
+.hdr-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hdr-meta code {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.hdr-meta strong {
+  color: #c7d2fe;
+  font-weight: 600;
+}
+
+.hdr-dot {
+  margin: 0 6px;
+  opacity: 0.4;
+}
+
+/* Choix du schéma : un libellé, un menu déroulant, pas de bouton autour. */
+.hdr-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.hdr-picker label {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.hdr-picker-input {
+  max-width: 200px;
+  padding-right: 18px;
+  border: none;
+  color: #a5b4fc;
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23a5b4fc'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2.5' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E") no-repeat right center / 13px;
+}
+
+.hdr-picker-input option {
+  background: #0f172a;
+  color: var(--text-main);
+}
+
+/* ── 3. Actions ── */
+.hdr-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* ── Menu « … » : le reste des actions, chacune avec sa phrase ── */
+.hdr-menu {
+  position: relative;
+}
+
+.hdr-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.hdr-menu-trigger svg {
+  width: 18px;
+  height: 18px;
+}
+
+.hdr-menu-trigger:hover,
+.hdr-menu-trigger[aria-expanded="true"] {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.hdr-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 340px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #111827;
+  box-shadow: var(--shadow-lg);
+  animation: fadeIn var(--transition-fast) ease-out;
+}
+
+.hdr-menu-panel[hidden] {
+  display: none;
+}
+
+.hdr-menu-label {
+  padding: 8px 10px 4px;
+  font-size: 0.67rem;
   font-weight: 700;
-  letter-spacing: -0.025em;
-  background: linear-gradient(to right, #f3f4f6, #d1d5db);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.brand-text p.subtitle {
-  font-size: 0.85rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-muted);
 }
 
-.header-actions {
+/* Icône à gauche, sur les deux lignes de texte : le nom et sa phrase restent
+   alignés entre eux, quelle que soit la longueur de la phrase. */
+.hdr-menu-item {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 2px 10px;
+  align-items: start;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  transition: background var(--transition-fast);
+}
+
+.hdr-menu-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.hdr-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: transparent;
+}
+
+.hdr-menu-item-icon {
+  grid-row: 1 / span 2;
   display: flex;
-  align-items: center;
-  gap: 16px;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.hdr-menu-item-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.hdr-menu-item:hover .hdr-menu-item-icon {
+  color: #a5b4fc;
+}
+
+.hdr-menu-item-name {
+  font-size: 0.83rem;
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+/* La phrase sous chaque commande : c'est elle qui évite de rebaptiser deux
+   actions voisines avec des mots interchangeables. */
+.hdr-menu-item-help {
+  font-size: 0.71rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.hdr-menu-item.is-danger .hdr-menu-item-name,
+.hdr-menu-item.is-danger .hdr-menu-item-icon,
+.hdr-menu-item.is-danger:hover .hdr-menu-item-icon {
+  color: var(--color-danger-hover);
+}
+
+.hdr-menu-item.is-danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.hdr-menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border-color);
+}
+
+/* Le bloc projet n'existe que projet ouvert : sinon il n'y a rien à régler. */
+.hdr-menu-project {
+  display: none;
+}
+
+body.project-open .hdr-menu-project {
+  display: block;
+}
+
+/* Publier ne concerne qu'un projet Git déclaré. */
+#btn-project-push {
+  display: none;
+}
+
+body.project-open #btn-project-push {
+  display: inline-flex;
+}
+
+/* Sur l'accueil, l'en-tête n'a rien à commander : il ne reste que la marque. */
+body.home-active .app-header {
+  padding: 14px 24px;
+}
+
+/* À l'étroit, ce qui part en premier est le contexte long, jamais une action :
+   les libellés du sélecteur de vue tombent, l'identité s'élide. */
+@media (max-width: 1100px) {
+  .hdr-picker-input {
+    max-width: 130px;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-header {
+    gap: 12px;
+    padding: 8px 14px;
+  }
+
+  .hdr-meta {
+    display: none;
+  }
+
+  .mode-switch-btn {
+    font-size: 0;
+    padding: 6px 10px;
+  }
+
+  .mode-switch-btn svg {
+    margin: 0;
+  }
+
+  .hdr-menu-panel {
+    width: min(340px, calc(100vw - 28px));
+  }
 }
 
 .status-indicator {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
+  gap: 7px;
+  flex-shrink: 0;
+  font-size: 0.72rem;
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.04);
-  padding: 6px 12px;
-  border-radius: 20px;
-  border: 1px solid var(--border-color);
 }
 
 .status-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   display: inline-block;
 }
@@ -224,8 +543,8 @@ body {
   flex: 1;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  padding: 24px 32px;
+  gap: 16px;
+  padding: 16px 24px;
   max-width: 1600px;
   margin: 0 auto;
   width: 100%;
@@ -251,35 +570,47 @@ body {
 }
 
 .panel-header {
-  padding: 20px 24px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--border-color);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   background: rgba(255, 255, 255, 0.01);
 }
 
 .panel-header h2 {
-  font-size: 1.1rem;
+  font-size: 0.9rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.badge {
-  font-size: 0.75rem;
-  font-weight: 600;
-  background-color: rgba(99, 102, 241, 0.15);
-  color: #a5b4fc;
-  padding: 4px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(99, 102, 241, 0.2);
+/* Réglage inline, à côté de ce qu'il modifie. */
+.setting-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.setting-checkbox input {
+  cursor: pointer;
+  accent-color: var(--color-primary);
+}
+
+.setting-checkbox:hover {
+  color: var(--text-main);
 }
 
 .panel-body {
   flex: 1;
-  padding: 24px;
+  padding: 20px;
   overflow-y: auto;
-  max-height: calc(100vh - 220px);
+  max-height: calc(100vh - 180px);
 }
 
 /* Dynamic Form Styling */
@@ -582,7 +913,7 @@ input:checked + .slider:before {
 .output-controls {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .format-toggle {
@@ -663,44 +994,39 @@ code[class*="language-"] {
   background: rgba(255, 255, 255, 0.2);
 }
 
-/* Footer */
+/* ── Pied de page : une ligne, trois informations, aucun bouton ── */
 .app-footer {
   background: rgba(9, 13, 22, 0.9);
   border-top: 1px solid var(--border-color);
-  padding: 12px 32px;
-  font-size: 0.75rem;
+  padding: 6px 24px;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
 .footer-content {
-  max-width: 1600px;
-  margin: 0 auto;
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 12px;
 }
 
-.config-source-info span {
+.footer-source {
   font-family: var(--font-mono);
-  color: #a5b4fc;
+  font-size: 0.68rem;
+  color: rgba(165, 180, 252, 0.7);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-version {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 2px 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 1px 7px;
   border: 1px solid rgba(165, 180, 252, 0.25);
   border-radius: 999px;
   color: #a5b4fc;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
-}
-
-@media (max-width: 768px) {
-  .footer-content {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+  font-size: 0.68rem;
 }
 
 /* Loading Spinner & Animations */
@@ -726,6 +1052,67 @@ code[class*="language-"] {
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+/* ── Écran d'attente d'ouverture (#boot-loader) ──
+   Étage 95 : au-dessus de l'en-tête (90), sous les voiles et les modales
+   (100+). Une fenêtre qui s'ouvre pendant l'attente — la connexion à la forge
+   en premier lieu — doit toujours passer devant elle.
+
+   Le fond reprend celui de l'application : l'attente n'est pas une couche
+   posée sur un écran qu'on devine, c'est l'écran lui-même avant qu'il ait
+   quelque chose à montrer. */
+/* `display` est piloté par le script d'amorçage et par `AppBoot` : la règle
+   n'en pose pas, pour qu'un voile levé le reste. */
+.boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: var(--bg-app);
+  background-image:
+    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.12) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.08) 0px, transparent 50%);
+}
+
+.boot-loader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+  animation: fadeIn 0.3s ease-out;
+}
+
+.boot-loader-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.boot-loader-detail {
+  max-width: min(560px, 90vw);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.boot-loader-detail:empty {
+  display: none;
+}
+
+.boot-loader-escape {
+  margin-top: 8px;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-decoration: underline;
+}
+
+.boot-loader-escape:hover {
+  color: var(--text-main);
 }
 
 @keyframes fadeIn {
@@ -871,22 +1258,9 @@ code[class*="language-"] {
   overflow-y: auto;
 }
 
-.import-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.import-title {
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
 .import-textarea {
   width: 100%;
-  min-height: 120px;
+  min-height: 140px;
   max-height: 300px;
   padding: 12px 14px;
   font-family: var(--font-mono);
@@ -909,13 +1283,6 @@ code[class*="language-"] {
 .import-textarea::placeholder {
   color: var(--text-muted);
   opacity: 0.5;
-}
-
-.import-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 10px;
-  gap: 8px;
 }
 
 /* Source tag styling */
@@ -942,30 +1309,6 @@ code[class*="language-"] {
   color: #34d399;
   background: rgba(16, 185, 129, 0.08);
   border-color: rgba(16, 185, 129, 0.2);
-}
-
-.header-separator {
-  margin: 0 6px;
-  color: var(--text-muted);
-  opacity: 0.5;
-}
-
-/* Branch Selector Container */
-.branch-selector-container {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-}
-
-.branch-label {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-  font-weight: 500;
 }
 
 .select-sm {
@@ -1199,23 +1542,72 @@ code[class*="language-"] {
   animation: spin 1s linear infinite;
 }
 
-#git-sync-status a.status-link:hover {
-  text-decoration: underline !important;
-  color: #c7d2fe !important;
-}
 
-/* ── Schema and Form Selection Control Group ───────────────────────────── */
-.schema-control-group {
-  display: flex;
-  align-items: center;
+/* ── Formulaires de modale : grille à deux colonnes et lignes d'action ─── */
+.git-sync-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
 
-@media (max-width: 768px) {
-  .schema-control-group {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+.git-sync-form .span-2 {
+  grid-column: span 2;
+}
+
+.field-help {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.radio-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.radio-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.78rem;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.radio-choice:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.radio-choice input {
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.radio-choice:has(input:checked) {
+  border-color: rgba(99, 102, 241, 0.5);
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.radio-choice code {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.modal-actions-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 /* ── Unified Sync & Import Tabs ────────────────────────────────────────── */
@@ -1317,60 +1709,121 @@ code[class*="language-"] {
   cursor: not-allowed;
 }
 
-/* ── Warnings Banner ── */
-.warnings-banner {
-  background-color: rgba(245, 158, 11, 0.12);
-  border-bottom: 1px solid rgba(245, 158, 11, 0.3);
-  padding: 12px 32px;
-  color: #fdba74;
-  font-size: 0.82rem;
-  z-index: 9;
+/* ══════════════════════════════════════════════════════════════════════════
+   ZONE DE MESSAGES UNIQUE
+
+   État du projet, avertissements de syntaxe, résultat d'une synchronisation :
+   tous les messages de l'application partagent la même coquille et la même
+   place, sous l'en-tête. Une seule variante de couleur par intention.
+   ══════════════════════════════════════════════════════════════════════════ */
+/* Juste sous l'en-tête, et comme lui au-dessus du canvas (voir les étages
+   déclarés sur `.app-header`). */
+.notice-region {
+  position: relative;
+  z-index: 89;
+}
+
+.notice-region:empty {
+  display: none;
+}
+
+.notice {
+  padding: 9px 24px;
+  border-bottom: 1px solid;
+  font-size: 0.78rem;
+  line-height: 1.45;
   animation: slideIn var(--transition-fast) ease-out;
 }
 
-.warnings-banner-header {
+.notice-info,
+.notice:not([class*="notice-"]) {
+  background: rgba(99, 102, 241, 0.12);
+  border-color: rgba(99, 102, 241, 0.3);
+  color: #a5b4fc;
+}
+
+.notice-success {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #34d399;
+}
+
+.notice-warning {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #fbbf24;
+}
+
+.notice-danger {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #f87171;
+}
+
+/* Dans une modale, le message est un encart et non une bande. */
+.sync-modal-body .notice {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+}
+
+.notice a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.notice code {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.notice-head {
   display: flex;
   align-items: center;
   gap: 8px;
   font-weight: 600;
-  max-width: 1600px;
-  margin: 0 auto;
 }
 
-.warning-icon {
-  font-size: 1rem;
+.notice-mark {
+  flex-shrink: 0;
 }
 
-.warning-title {
+.notice-title {
   flex: 1;
 }
 
-.btn-close-warnings {
+.notice-close {
   background: transparent;
   border: none;
-  color: rgba(253, 186, 116, 0.7);
-  font-size: 1.1rem;
+  color: inherit;
+  opacity: 0.65;
+  font-size: 0.9rem;
+  line-height: 1;
   cursor: pointer;
-  padding: 2px 8px;
+  padding: 3px 6px;
   border-radius: 4px;
   transition: all var(--transition-fast);
 }
 
-.btn-close-warnings:hover {
-  color: #fff;
-  background: rgba(245, 158, 11, 0.2);
+.notice-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .warnings-list {
   list-style-type: disc;
-  margin: 8px auto 0 auto;
-  padding-left: 20px;
-  max-width: 1600px;
+  margin: 6px 0 0 0;
+  padding-left: 22px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   color: #fed7aa;
 }
 

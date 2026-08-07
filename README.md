@@ -157,7 +157,11 @@ L’application s’ouvre sur **l’accueil**, à l’adresse `/`. Aucun schéma
 point de départ ne soit choisi. Trois départs sont proposés, du plus courant au plus manuel :
 
 1. **Reprendre** — les projets Git déjà ouverts depuis ce navigateur, avec leur branche source. Un
-   clic rouvre le projet sans repasser par le choix de la branche.
+   clic rouvre le projet sans repasser par le choix de la branche. Chaque carte porte le **nom nu
+   du projet** en tête — pas le nom qualifié `Groupe / Sous-groupe / Projet` renvoyé par la forge,
+   qui saturait la ligne — et, en dessous en plus petit, son **chemin complet** suivi de la branche
+   en pastille. Le chemin n'est jamais abrégé : c'est lui qui distingue deux projets homonymes, il
+   passe donc à la ligne sur les séparateurs `/` plutôt que d'être tronqué.
 2. **Ouvrir un projet** — l’arborescence des groupes et projets de la forge déclarée, et une
    recherche récursive. C’est le parcours principal, décrit dans
    [Gestion de projets Git](#-gestion-de-projets-git).
@@ -173,9 +177,9 @@ point de départ ne soit choisi. Trois départs sont proposés, du plus courant 
 La liste des schémas proposés vient de `GET /api/configs`, qui n’en charge aucun : l’accueil ne
 déclenche ni clonage de dépôt de schémas, ni appel distant.
 
-Le bouton **Accueil** de l’en-tête y ramène à tout moment. Quitter un projet ou se déconnecter de la
-forge y ramène également. Tant que des modifications ne sont pas publiées, une confirmation est
-demandée avant de quitter.
+La **flèche de retour**, tout à gauche de l’en-tête, y ramène à tout moment — et referme le projet
+ouvert du même geste. Se déconnecter de la forge y ramène également. Une confirmation est demandée
+avant de quitter dès qu’un projet est ouvert ou que des modifications n’ont pas été publiées.
 
 > La liste de reprise est mémorisée dans le navigateur (`localStorage`, clé
 > `formatter.recentProjects`) et ne contient que ce que porte déjà un lien partagé : identifiant de
@@ -192,7 +196,10 @@ Le mode **Graphique** est la vue par défaut. Il est particulièrement adapté a
 1. Faites glisser un bloc de la palette vers le canvas — ou double-cliquez dessus — pour ajouter une instance.
 2. Cliquez sur un nœud pour l’éditer dans le panneau latéral ; les champs simples y sont renseignés comme dans le formulaire classique (l'état "Activé" / "Désactivé" des commutateurs booléens s'actualise instantanément en temps réel).
 3. Pour les tableaux et objets dynamiques, dupliquez, renommez ou supprimez les instances depuis le nœud. Une clé est demandée pour chaque objet dynamique.
-4. Utilisez les boutons du canvas pour recentrer, réinitialiser le zoom ou réorganiser automatiquement les nœuds. Le déplacement du canvas se fait avec un clic droit maintenu et la molette permet de zoomer.
+4. Deux commandes suffisent au-dessus du canvas : **Tout afficher** recadre la vue sur l’ensemble des
+   blocs, **Ranger** les réorganise automatiquement sans toucher aux valeurs. Le niveau de zoom, en
+   bas à gauche, est cliquable pour revenir à 100 % et rappelle au survol le maniement du canvas
+   (clic droit maintenu pour le déplacer, molette pour zoomer).
 
 Un champ `array` proposant des choix est rendu en **cases à cocher directement sur la carte**. La
 valeur du champ est relue dans son intégralité à chaque clic, à partir des cases affichées : elle
@@ -204,14 +211,34 @@ premières, et en décocher une vidait la sélection**, dans l'aperçu comme dan
 
 Les liens entre nœuds représentent leur hiérarchie. Les breadcrumbs permettent d’entrer dans un objet puis de remonter à la racine. Les contraintes du schéma (`required`, bornes de collections, validations) sont signalées directement sur les nœuds et dans le résumé de validation.
 
-Le panneau **Aperçu code** à droite est mis à jour en direct. Il peut être réduit, basculé entre YAML, JSON et HCL/tfvars, puis copié dans le presse-papier.
+Le panneau **Aperçu du fichier** à droite est mis à jour en direct. Il peut être réduit, basculé entre
+YAML, JSON et HCL/tfvars, copié dans le presse-papier, et porte la case **Valeurs vides**.
+
+Le bouton **Agrandir l'aperçu en plein écran**, à gauche de **Réduire le panneau**, bascule l'aperçu
+en **mode grand** : le panneau recouvre alors toute la vue graphique, dans une police plus grande et
+sur une colonne de texte centrée (1100 px au plus), pour relire un fichier généré long sans la
+largeur contrainte de 320 px. Le même bouton — dont l'icône devient une flèche de réduction — ou la
+touche <kbd>Échap</kbd> ramènent le panneau à sa colonne. Le mode grand désactive le mode réduit
+(les deux décrivent la même largeur), et le panneau agrandi est positionné en absolu au-dessus du
+canvas : la colonne de la grille reste réservée, donc revenir en mode normal ne recalcule aucune
+mise en page. Le tiroir de configuration et les fenêtres modales passent toujours au-dessus de
+l'aperçu agrandi, et <kbd>Échap</kbd> les ferme en priorité.
+
+Le sélecteur de format de ce panneau est compacté par sa police et ses marges, pas par un `scale`
+CSS : une mise à l'échelle ne réduit pas la boîte de mise en page, l'en-tête débordait donc de la
+colonne de 320 px et le bouton **Réduire le panneau** se retrouvait plaqué contre le bord de la
+fenêtre. Le titre du panneau est tronqué par une ellipse si la place manque, de façon à ce que le
+bouton conserve toujours sa marge droite.
 
 Quand un projet Git est ouvert à plusieurs, les champs des cartes et du tiroir participent au
 [verrouillage temps réel](#collaboration-temps-réel) au même titre que ceux du mode formulaire.
 
 ### Mode formulaire
 
-Le mode **Formulaire** affiche les mêmes champs dans une vue plus linéaire. Il reste préférable pour une saisie dense ou pour relire rapidement les valeurs. Le résultat généré est également mis à jour en direct, peut ignorer les valeurs vides, changer de format et être copié.
+Le mode **Formulaire** affiche les mêmes champs dans une vue plus linéaire. Il reste préférable pour
+une saisie dense ou pour relire rapidement les valeurs. Son panneau **Aperçu du fichier** offre les
+mêmes commandes que celui du mode graphique — format, **Valeurs vides**, **Copier** — et le même
+état.
 
 ### Import et synchronisation Git
 
@@ -225,15 +252,16 @@ porte.
    ici — il n’y a encore aucun formulaire sur quoi agir. Si le fichier cible n’existe pas encore dans
    le dépôt, l’éditeur s’ouvre tout de même sur un formulaire vierge et le signale dans la bannière
    d’avertissements : le fichier sera créé à la première écriture.
-2. **Écrire — bouton « Pousser vers le dépôt » de l’en-tête.** Il n’apparaît **qu’après avoir lu un
+2. **Écrire — bouton « Écrire dans le dépôt… » de l’en-tête.** Il n’apparaît **qu’après avoir lu un
    dépôt non déclaré**, avec le schéma de cette lecture, et jamais quand un projet Git déclaré est
-   ouvert (c’est alors la barre de projet qui publie). Les coordonnées saisies en amont sont toujours
-   là : le résultat part soit vers la branche source, soit vers `feature/form-update` — dans ce
+   ouvert — c’est alors « Publier… » qui occupe la même place. Les coordonnées saisies en amont sont
+   toujours là : le résultat part soit vers la branche lue, soit vers `feature/form-update` — dans ce
    dernier cas l’application fournit le lien vers la Pull/Merge Request à créer ou consulter. La
    fenêtre permet aussi de **relire** le fichier du dépôt.
-3. **Importer — bouton « Importer » de l’en-tête.** Collez un document JSON, YAML ou HCL/tfvars : les
-   valeurs reconnues sont appliquées au schéma courant et apparaissent immédiatement dans les deux
-   modes d’édition. Disponible quel que soit le point de départ, projet Git déclaré compris.
+3. **Importer — entrée « Importer une configuration… » du menu « … ».** Collez un document JSON, YAML
+   ou HCL/tfvars : les valeurs reconnues sont appliquées au schéma courant et apparaissent
+   immédiatement dans les deux modes d’édition. Disponible quel que soit le point de départ, projet
+   Git déclaré compris.
 
 Le jeton d’accès saisi pour la synchronisation est utilisé pour l’opération demandée ; utilisez un PAT
 ayant uniquement les droits nécessaires sur le dépôt cible. Il vit dans son champ le temps de la
@@ -241,19 +269,29 @@ session d’onglet : recharger la page le perd, et le passage par l’accueil es
 
 ### Repères de l’interface
 
+L’en-tête tient trois zones, de gauche à droite :
+
+1. **Ce qui est édité** — la flèche de retour, puis le nom de l’objet du travail : le projet Git
+   ouvert (avec son lien vers la forge), ou à défaut le titre du schéma, et sa ligne de contexte.
+   Hors projet, les sélecteurs **Schéma** et **Branche** complètent la zone ; un projet ouvert les
+   masque, puisque c’est `.formatter.yml` qui impose le schéma.
+2. **La vue** — **Formulaire** ou **Graphique**.
+3. **Les actions** — l’action du moment, puis le menu **« … »**.
+
 | Élément | Rôle |
 |---|---|
-| **Accueil** | Revient au choix du point de départ : reprise, arborescence des projets Git, départs sans projet. |
+| Flèche de retour | Revient à l’accueil et referme le projet ouvert. |
+| Ligne de contexte | Projet ouvert : `branche source → branche de travail` (suivie de « (à créer) » tant qu'elle n'existe pas sur la forge, « (à remplacer) » après un changement de branche source, « (paramètres à publier) » après un changement de paramètres), fichier généré et schéma. Hors projet : le fichier de schéma et sa provenance (Git ou local). |
 | Bulles de présence | Utilisateurs actuellement sur le même projet. |
-| Barre de projet | Projet ouvert, `branche source → branche de travail` (suivie de « (à créer) » tant qu'elle n'existe pas sur la forge, « (à remplacer) » après une resynchronisation, « (paramètres à publier) » après un changement de paramètres), fichier généré, et les boutons **Paramètres** / **Resynchroniser** / **Supprimer la copie** / **Modifications** / **Pousser les changements**. |
-| **Paramètres** | Modifie le `.formatter.yml` du projet ouvert : schéma de référence, branche du schéma, fichier généré, format, valeurs vides. |
-| **Supprimer la copie** | Efface la copie de travail que le serveur conserve pour ce projet. Rien n'est touché sur la forge ; la prochaine ouverture reclone. |
-| **Pousser vers le dépôt** | Écrit le fichier généré dans le dépôt non déclaré qui a été lu. N’apparaît qu’après une telle lecture, et jamais avec un projet Git déclaré ouvert. |
-| **Importer** | Colle une configuration existante (JSON, YAML, HCL/tfvars) dans le formulaire courant. |
-| Sélecteur **Configuration** | Change de schéma lorsque le mode multi-configurations est activé. |
-| Sélecteur **Branche** | Charge une autre branche quand la configuration utilise Git. |
-| **Recharger** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. Avec un projet Git ouvert, le formulaire des autres participants est reconstruit lui aussi (cf. [Recharger le schéma](#recharger-le-schéma)). |
-| Footer | Affiche la source courante, l’état de chargement et la version de l’image exécutée. |
+| **Publier…** | Projet Git ouvert : ouvre l’aperçu des modifications, où le diff exact est relu avant de commiter et pousser. |
+| **Écrire dans le dépôt…** | Prend la même place quand un dépôt non déclaré a été lu : écrit le fichier généré dans ce dépôt. Jamais visible en même temps que **Publier…**. |
+| Menu **« … »** | **Importer une configuration…**, **Recharger le schéma**, puis, projet ouvert, **Paramètres du projet…**, **Changer la branche source…** et **Supprimer la copie locale…**. |
+| **Paramètres du projet…** | Modifie le `.formatter.yml` du projet ouvert : schéma de référence, branche du schéma, fichier généré, format. Les valeurs vides se règlent sur la case **Valeurs vides** de l’aperçu, dont la fenêtre enregistre l’état. |
+| **Changer la branche source…** | Reconstruit la copie de travail sur une autre branche de la forge. |
+| **Supprimer la copie locale…** | Efface la copie de travail que le serveur conserve pour ce projet. Rien n'est touché sur la forge ; la prochaine ouverture reclone. |
+| **Recharger le schéma** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. Avec un projet Git ouvert, le formulaire des autres participants est reconstruit lui aussi (cf. [Recharger le schéma](#recharger-le-schéma)). |
+| Zone de messages | Sous l’en-tête : état du projet et avertissements de syntaxe. |
+| Footer | Une ligne : état de la dernière opération, source du schéma, version de l’image exécutée. |
 
 ---
 
@@ -516,6 +554,19 @@ quelque chose à restaurer :
 > Une adresse ne contient **aucun secret** : ni jeton, ni mot de passe, ni URL de dépôt privé.
 > Le destinataire s'authentifie avec ses propres accès à la forge.
 
+**Ouvrir un lien affiche une attente, pas l'accueil.** Une adresse `/edit/…` dit déjà quoi ouvrir :
+un écran d'attente nommé (« Ouverture du projet… » suivi du chemin, ou « Chargement du schéma… »)
+est posé pendant l'analyse de la page, avant tout script d'application, et reste jusqu'à ce que le
+formulaire soit prêt. L'accueil ne s'affiche plus derrière pendant le clonage — on n'y cherche plus
+où cliquer alors que le chargement est déjà en route. Le voile est levé par ce qui prend le relais :
+
+| Ce qui arrive | Ce qui s'affiche |
+|---|---|
+| Le projet ou le schéma est chargé | L'éditeur, formulaire peuplé. |
+| Une fenêtre demande une action (connexion à la forge, assistant d'initialisation) | La fenêtre, par-dessus l'accueil. |
+| L'ouverture échoue (forge inconnue, projet supprimé, schéma illisible) | L'accueil ou la vue d'erreur, avec la raison. |
+| Rien ne répond | Au bout de 8 s, un lien **« revenir à l'accueil »** apparaît sous l'attente ; un garde-fou y ramène de toute façon à 20 s. |
+
 Quelques comportements utiles :
 - Une adresse inconnue ramène à l'accueil : il n'y a pas d'écran d'erreur 404 dans une application
   dont l'accueil est le point de départ.
@@ -602,23 +653,24 @@ récursive (sous-groupes puis projets), une racine `project` ajoute directement 
    - **projet jamais engagé** → choisir la **branche source**, puis le dépôt est cloné côté serveur.
 4. Si `.formatter.yml` est absent, un assistant le prépare ; sinon le formulaire est
    chargé avec le bon schéma et les valeurs déjà saisies lors des sessions précédentes.
-5. Éditer normalement. La barre de projet affiche `source → formatter` et le fichier généré.
-   **Paramètres** rouvre à tout moment les réglages du projet, même déjà configuré (voir plus bas).
-6. **Modifications** affiche le diff exact qui sera poussé ; **Pousser les changements** commite,
-   pousse sur la branche de travail et propose le lien de création de merge request.
-   **Resynchroniser** reconstruit la copie sur une autre branche de la forge, **Supprimer la copie**
-   l'efface purement et simplement (voir plus bas).
+5. Éditer normalement. L'en-tête affiche `source → formatter` et le fichier généré.
+   **Paramètres du projet…**, dans le menu **« … »**, rouvre à tout moment les réglages du projet,
+   même déjà configuré (voir plus bas).
+6. **Publier…** affiche le diff exact qui sera poussé, puis commite, pousse sur la branche de travail
+   et propose le lien de création de merge request.
+   **Changer la branche source…** reconstruit la copie sur une autre branche de la forge,
+   **Supprimer la copie locale…** l'efface purement et simplement (voir plus bas).
 
 > **Rien n'est écrit sur la forge avant votre publication.** Ouvrir un projet ne fait que lire, et
-> l'assistant d'initialisation — comme la fenêtre **Paramètres** — commite `.formatter.yml` dans la
-> copie de travail du serveur uniquement. La branche de travail (`formatter`) est donc **créée sur la
-> forge au premier « Pousser les changements »**, jamais à l'ouverture. Tant que cette publication
-> n'a pas eu lieu, la barre de projet affiche la branche de travail suivie de « (à créer) », et
-> l'aperçu des modifications signale que la publication emportera aussi `.formatter.yml`.
+> l'assistant d'initialisation — comme la fenêtre **Paramètres du projet** — commite `.formatter.yml`
+> dans la copie de travail du serveur uniquement. La branche de travail (`formatter`) est donc
+> **créée sur la forge à la première publication**, jamais à l'ouverture. Tant que celle-ci n'a pas eu
+> lieu, l'en-tête affiche la branche de travail suivie de « (à créer) », et l'aperçu des modifications
+> signale que la publication emportera aussi `.formatter.yml`.
 >
 > Conséquence : un `.formatter.yml` préparé ou modifié mais non publié vit dans la copie de travail
 > serveur (`git-repos/ws/`). Si celle-ci disparaît — redémarrage d'un conteneur sans volume
-> persistant, **Supprimer la copie** — l'assistant se relancera à la prochaine ouverture. Si un autre
+> persistant, **Supprimer la copie locale** — l'assistant se relancera à la prochaine ouverture. Si un autre
 > utilisateur publie la branche de travail entre-temps, la forge fait autorité et le commit local
 > préparé est abandonné.
 7. L'adresse de la page décrit **l'endroit exact où vous êtes** : la recopier suffit à envoyer à
@@ -626,19 +678,21 @@ récursive (sous-groupes puis projets), une racine `project` ajoute directement 
 
 ### Modifier les paramètres d'un projet
 
-Le bouton **Paramètres** de la barre de projet ouvre les réglages inscrits dans `.formatter.yml`,
-**y compris pour un projet déjà configuré** — c'est la seule façon de changer de schéma en cours de
-route, puisque le sélecteur **Configuration** de l'en-tête est masqué tant qu'un projet est ouvert :
-c'est le manifeste qui décide.
+L'entrée **Paramètres du projet…** du menu **« … »** ouvre les réglages inscrits dans
+`.formatter.yml`, **y compris pour un projet déjà configuré** — c'est la seule façon de changer de
+schéma en cours de route, puisque le sélecteur **Schéma** de l'en-tête disparaît tant qu'un projet est
+ouvert : c'est le manifeste qui décide.
 
 Modifiable : la **configuration de référence** (`config.id`), la **branche ou le tag du schéma**
 (`config.ref`), le **fichier généré** (`output.path`), son **format** (`output.format`, déduit de
-l'extension si laissé sur « Déduit de l'extension ») et la conservation des **valeurs vides**
-(`output.keepEmpty`).
+l'extension si laissé sur « Déduit de l'extension »).
+
+La conservation des **valeurs vides** (`output.keepEmpty`) se règle sur la case **Valeurs vides** de
+l'aperçu ; la fenêtre enregistre ce qui y est coché.
 
 - **Rien n'est envoyé sur la forge à l'enregistrement** : le nouveau manifeste est commité dans la
-  copie de travail du serveur et part avec le prochain **Pousser les changements**. La barre de
-  projet affiche « (paramètres à publier) » entre-temps, et l'aperçu des modifications le rappelle.
+  copie de travail du serveur et part avec la prochaine publication. L'en-tête affiche
+  « (paramètres à publier) » entre-temps, et l'aperçu des modifications le rappelle.
   La copie de travail étant partagée, c'est la publication de n'importe quel participant qui les
   emporte, et le serveur écrit alors dans le fichier désigné par le manifeste le plus récent.
 - **Changer le fichier généré le déplace** : le fichier existant et les valeurs saisies
@@ -646,8 +700,8 @@ l'extension si laissé sur « Déduit de l'extension ») et la conservation des 
   garde pas un fichier orphelin que plus rien ne met à jour. Un `state.path` réglé à la main dans le
   dépôt, lui, n'est jamais déplacé.
 - Ce que la fenêtre n'expose pas — `git.workBranch`, `git.sourceBranch`, `git.commitMessage` — est
-  conservé tel quel. La base du projet se change par **Resynchroniser**, le message de commit dans la
-  fenêtre de publication.
+  conservé tel quel. La base du projet se change par **Changer la branche source…**, le message de
+  commit dans la fenêtre de publication.
 - Après enregistrement, le projet est rouvert : le schéma est rechargé et le formulaire repeuplé.
   **Votre saisie en cours est conservée** — sauf si vous changez la configuration de référence ou la
   branche du schéma, ce qui reconstruit le formulaire sur un autre schéma : une confirmation est alors
@@ -656,9 +710,9 @@ l'extension si laissé sur « Déduit de l'extension ») et la conservation des 
 > Si un autre participant publie la branche de travail alors que vos paramètres attendent encore, la
 > forge fait autorité et votre commit local est abandonné à la réouverture : enregistrez de nouveau.
 
-### Resynchroniser depuis une autre branche
+### Changer la branche source
 
-Le bouton **Resynchroniser** de la barre de projet change la base du projet : la branche de travail
+L'entrée **Changer la branche source…** du menu **« … »** change la base du projet : la branche de travail
 est reconstruite à l'identique de la branche choisie, le formulaire est rechargé avec le contenu de
 celle-ci, et `.formatter.yml` est reporté avec sa nouvelle `git.sourceBranch` — les merge requests
 cibleront désormais cette branche.
@@ -679,8 +733,8 @@ cibleront désormais cette branche.
   que suivent l'ouverture, l'aperçu des modifications et la publication. Sans cela, la requête suivante
   replaçait la copie sur la version publiée et annulait silencieusement la resynchronisation.
 - Si la branche de travail est **déjà publiée**, elle n'est plus un ancêtre de la copie reconstruite :
-  la publication suivante la **remplace** (force-push). La fenêtre de resynchronisation l'annonce, la
-  barre de projet affiche « (à remplacer) », l'aperçu des modifications le répète et le bouton devient
+  la publication suivante la **remplace** (force-push). La fenêtre l'annonce, la
+  l'en-tête affiche « (à remplacer) », l'aperçu des modifications le répète et le bouton devient
   **Publier et remplacer la branche**. Sans cette confirmation, le serveur refuse la publication
   (`409 FORCE_REQUIRED`) : l'historique de la branche de travail n'est jamais écrasé par accident.
 - Les copies de travail restées sur l'ancienne branche source sont supprimées, pour qu'aucune base
@@ -688,7 +742,7 @@ cibleront désormais cette branche.
 
 ### Supprimer la copie locale
 
-Le bouton **Supprimer la copie** de la barre de projet efface le clone que le serveur garde entre les
+L'entrée **Supprimer la copie locale…** du menu **« … »** efface le clone que le serveur garde entre les
 requêtes (`git-repos/ws/`). C'est la sortie de secours d'une copie dont plus personne ne veut : un
 `.formatter.yml` préparé sur la mauvaise base, une resynchronisation regrettée, une saisie à ramener
 à ce que dit la branche.
@@ -699,7 +753,7 @@ requêtes (`git-repos/ws/`). C'est la sortie de secours d'une copie dont plus pe
 - **Toutes les copies du projet sont emportées**, y compris celles restées sur une autre branche
   source : aucune base périmée ne doit répondre « projet en cours » après coup.
 - **Ce qui n'a jamais été publié est perdu** : les valeurs saisies, le brouillon partagé du salon, un
-  `.formatter.yml` préparé par l'assistant ou par la fenêtre **Paramètres** et pas encore poussé, et
+  `.formatter.yml` préparé par l'assistant ou par la fenêtre **Paramètres du projet** et pas encore poussé, et
   une resynchronisation en attente de remplacement. La fenêtre de confirmation énumère exactement ce
   qui s'applique au projet ouvert.
 - **La copie est partagée, la suppression l'est donc aussi** : le brouillon en mémoire est jeté et les
@@ -760,7 +814,7 @@ Les chemins sont validés : un chemin absolu ou contenant `..` est refusé.
 Le fichier reste modifiable à la main dans le dépôt, ou depuis le bouton **Paramètres** de la barre
 de projet pour tout ce que `config` et `output` contiennent.
 
-`git.sourceBranch` est écrit à l'initialisation et mis à jour par **Resynchroniser**. C'est lui qui
+`git.sourceBranch` est écrit à l'initialisation et mis à jour par **Changer la branche source**. C'est lui qui
 permet d'ouvrir un projet en cours **sans poser de question** : la branche demandée par le client est
 ignorée au profit de celle inscrite ici, de sorte que deux utilisateurs ne travaillent jamais la même
 branche de travail depuis deux bases différentes.
@@ -784,9 +838,9 @@ Quand plusieurs personnes ouvrent le même projet :
 - les **cases à cocher font exception** : elles ne sont jamais verrouillées et diffusent leur valeur
   **au clic** (cf. [Cases à cocher](#cases-à-cocher-et-listes-à-cocher)) ;
 - une publication est signalée à tous les participants ;
-- une **resynchronisation recharge le formulaire de tout le monde** depuis la nouvelle branche source,
-  avec son auteur et cette branche en clair (cf. [Resynchroniser depuis une autre
-  branche](#resynchroniser-depuis-une-autre-branche)) ;
+- un **changement de branche source recharge le formulaire de tout le monde** depuis la nouvelle base,
+  avec son auteur et cette branche en clair (cf.
+  [Changer la branche source](#changer-la-branche-source)) ;
 - **Recharger le schéma reconstruit le formulaire de tout le monde** sur la nouvelle structure, avec
   son auteur en clair (cf. [Recharger le schéma](#recharger-le-schéma)) ;
 - la **suppression de la copie locale** ferme le projet chez tout le monde, avec son auteur en clair.
@@ -810,7 +864,7 @@ inversement. Les valeurs diffusées sont appliquées dans les deux vues.
 
 #### Recharger le schéma
 
-Le bouton **Recharger** de l'en-tête remet le schéma à jour depuis son dépôt et **réinitialise le
+L'entrée **Recharger le schéma** du menu **« … »** remet le schéma à jour depuis son dépôt et **réinitialise le
 formulaire** aux valeurs par défaut. Avec un projet Git ouvert, cette action n'est **pas
 personnelle** :
 
@@ -897,10 +951,14 @@ valeurs complet** est donc lui aussi partagé, versionné par le salon :
 - ce que vous êtes en train de saisir n'est jamais écrasé : les champs que vous détenez sont
   réappliqués après reconstruction, curseur compris, et le nœud ouvert comme le fil d'Ariane du mode
   graphique sont rétablis par leur chemin ;
+- le **cadrage du mode graphique n'appartient qu'à son utilisateur** : une reconstruction reçue pose
+  bien la carte ajoutée par quelqu'un d'autre, mais laisse la translation et le zoom en place. Seul
+  un geste local déplace la vue (entrer dans un objet, poser une carte, `Ajuster la vue`) — sans
+  quoi le simple ajout d'un bloc recadrait l'écran de tous ceux qui lisaient ailleurs ;
 - un **arrivant reprend le brouillon en cours** au lieu de repartir du contenu de la branche ;
 - le brouillon survit `FORMATTER_DRAFT_TTL_MS` (30 min par défaut) au départ du dernier participant :
   recharger sa page ne perd pas un travail non publié ;
-- **Supprimer la copie** le jette aussi, verrous compris : le laisser en place rendrait le travail
+- **Supprimer la copie locale** le jette aussi, verrous compris : le laisser en place rendrait le travail
   supprimé au prochain arrivant. Les participants reçoivent alors l'annonce qui ferme le projet
   chez eux ;
 - une **resynchronisation** le jette de la même façon, mémoire et disque : il décrivait la base que la
@@ -945,7 +1003,7 @@ Le brouillon vit en mémoire, et il est **recopié sur le disque à chaque chang
   `FORMATTER_DRAFT_TTL_MS`. La mémoire reste prioritaire dès qu'elle porte quelque chose ;
 - il est **effacé à la publication** : son contenu est sur la forge, le conserver ferait annoncer
   « modifications non publiées » sur du travail publié ;
-- il disparaît avec la copie de travail (**Supprimer la copie**, resynchronisation, redémarrage d'un
+- il disparaît avec la copie de travail (**Supprimer la copie locale**, changement de branche source, redémarrage d'un
   pod dont `git-repos` est un `emptyDir`). Le disque n'apporte donc pas la reprise depuis une autre
   machine : seule une publication est durable.
 

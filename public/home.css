@@ -133,7 +133,7 @@
 
 .home-recents {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
   gap: 10px;
 }
 
@@ -180,23 +180,64 @@
 
 .home-recent-text {
   min-width: 0;
+  flex: 1;
 }
 
+/* Le nom porte l'identification immédiate : c'est la seule ligne à taille
+   pleine, et un nom seul est toujours assez court pour tenir. */
 .home-recent-name {
   display: block;
-  font-size: 0.84rem;
+  font-size: 0.88rem;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* Sous le nom : le chemin en petit, la pastille de branche à sa suite. Les
+   deux restent dans le même flux inline — la pastille se pose juste après la
+   dernière ligne du chemin, quel que soit le nombre de lignes prises. */
 .home-recent-meta {
   display: block;
-  margin-top: 3px;
+  margin-top: 4px;
+  font-size: 0.66rem;
+  line-height: 1.55;
+}
+
+/* Le chemin est écrit en entier : il passe à la ligne au lieu d'être coupé,
+   sinon deux projets homonymes deviennent indiscernables — exactement ce
+   qu'on vient y lire. */
+.home-recent-path {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.home-recent-path:empty {
+  display: none;
+}
+
+.home-recent-sep {
+  margin: 0 1px;
+  opacity: 0.4;
+}
+
+/* Dernier segment : le projet lui-même, repère visuel de fin de chemin. */
+.home-recent-crumb.is-project {
+  color: var(--text-main);
+}
+
+.home-recent-branch {
+  display: inline-block;
+  max-width: 100%;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.16);
+  color: var(--color-primary-hover);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  vertical-align: middle;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -315,15 +356,14 @@
 
 /* ── L'en-tête et le pied de page perdent leurs commandes d'édition ──
    Sur l'accueil, il n'y a ni schéma chargé ni projet ouvert : ces commandes
-   n'auraient rien sur quoi agir. */
+   n'auraient rien sur quoi agir. Il ne reste que la marque. */
 body.home-active .mode-switch,
-body.home-active #btn-home,
-body.home-active #btn-push-repo,
-body.home-active #btn-import,
-body.home-active #btn-refresh,
+body.home-active .hdr-actions,
+body.home-active .hdr-back,
 body.home-active #config-selector-container,
 body.home-active #branch-selector-container,
-body.home-active .app-footer .status-indicator {
+body.home-active .app-footer .status-indicator,
+body.home-active .footer-source {
   display: none !important;
 }
 

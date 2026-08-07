@@ -2,10 +2,11 @@
    GRAPH MODE — Layout, Canvas, Nodes, Palette, Drawer
    ============================================================ */
 
-/* ── Mode switch button in header ── */
+/* ── Sélecteur de vue, au centre de l'en-tête ── */
 .mode-switch {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -1138,7 +1139,7 @@
   font-size: 0.82rem;
 }
 
-/* ── Canvas toolbar ── */
+/* ── Barre d'outils du canvas : deux commandes de vue, nommées ── */
 .graph-canvas-toolbar {
   position: absolute;
   top: 16px;
@@ -1147,35 +1148,13 @@
   z-index: 50;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   background: rgba(9, 13, 22, 0.85);
   backdrop-filter: blur(12px);
   border: 1px solid var(--border-color);
-  border-radius: 24px;
-  padding: 5px 10px;
+  border-radius: 20px;
+  padding: 4px;
   box-shadow: var(--shadow-md);
-}
-
-.canvas-toolbar-hint {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  padding: 0 6px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.canvas-toolbar-hint kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  color: var(--text-muted);
 }
 
 .graph-validation-summary {
@@ -1286,29 +1265,31 @@
   background: rgba(99, 102, 241, 0.3);
 }
 
-.canvas-toolbar-sep {
-  width: 1px;
-  height: 16px;
-  background: var(--border-color);
-}
-
 .canvas-toolbar-btn {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
   border: none;
-  border-radius: 50%;
+  border-radius: 16px;
   cursor: pointer;
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 500;
+  white-space: nowrap;
   transition: all var(--transition-fast);
 }
 
+.canvas-toolbar-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
 .canvas-toolbar-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text-main);
 }
 
@@ -1328,10 +1309,32 @@
   min-width: 40px;
 }
 
+/* Mode grand : le panneau sort de la grille et recouvre toute la vue graphique
+   (ancré sur `.graph-view`, seul parent positionné). La colonne de 320px reste
+   donc réservée, et la sortie du mode grand ne recalcule rien. */
+.graph-output-panel.expanded {
+  position: absolute;
+  inset: 0;
+  width: auto !important;
+  border-left: none;
+  z-index: 60;
+  box-shadow: 0 0 0 1px var(--border-color), 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.graph-output-panel.expanded .graph-output-body pre {
+  font-size: 0.9rem !important;
+}
+
+/* Le contenu reste lisible même sur un écran large : ligne mesurée et centrée. */
+.graph-output-panel.expanded .graph-output-body {
+  padding: 0 max(16px, calc((100% - 1100px) / 2));
+}
+
 .graph-output-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
@@ -1344,6 +1347,9 @@
   font-weight: 600;
   color: var(--text-main);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .graph-output-actions {
@@ -1351,14 +1357,19 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
-.graph-output-format-toggle {
-  scale: 0.85;
-  transform-origin: right;
+/* Le sélecteur est réellement compacté (taille de police / padding) et non
+   simplement mis à l'échelle : un `scale` ne réduit pas la boîte de mise en
+   page, l'en-tête débordait donc et collait le bouton « Réduire » au bord. */
+.graph-output-format-toggle .toggle-btn {
+  font-size: 0.68rem;
+  padding: 4px 7px;
 }
 
-.graph-output-collapse-btn {
+.graph-output-collapse-btn,
+.graph-output-expand-btn {
   width: 24px;
   height: 24px;
   display: flex;
@@ -1373,9 +1384,16 @@
   flex-shrink: 0;
 }
 
-.graph-output-collapse-btn:hover {
+.graph-output-collapse-btn:hover,
+.graph-output-expand-btn:hover {
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-main);
+}
+
+/* Réduit et agrandi s'excluent : on ne propose qu'une sortie à la fois. */
+.graph-output-panel.collapsed .graph-output-expand-btn,
+.graph-output-panel.expanded .graph-output-collapse-btn {
+  display: none;
 }
 
 .graph-output-panel.collapsed .graph-output-header {
@@ -1390,14 +1408,21 @@
 }
 
 .graph-output-copy-container {
-  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
   border-top: 1px solid var(--border-color);
   flex-shrink: 0;
 }
 
 .graph-output-copy-container .btn {
-  width: 100%;
-  height: 34px;
+  margin-left: auto;
+  height: 30px;
+}
+
+.graph-output-panel.collapsed .graph-output-setting {
+  display: none;
 }
 
 .graph-output-panel.collapsed .graph-output-copy-container {
@@ -1731,7 +1756,8 @@
   margin-top: 6px;
 }
 
-/* ── Mini zoom indicator ── */
+/* ── Niveau de zoom, cliquable : il remplace l'ancien bouton « 1:1 », qui
+      disait la même chose que « Tout afficher » sans le dire mieux. ── */
 .graph-zoom-indicator {
   position: absolute;
   bottom: 16px;
@@ -1744,7 +1770,14 @@
   font-size: 0.72rem;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  pointer-events: none;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.graph-zoom-indicator:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 
@@ -1990,6 +2023,10 @@
   }
   .graph-output-panel {
     display: none;
+  }
+  /* Le mode grand ne dépend pas de la colonne : il reste utilisable ici. */
+  .graph-output-panel.expanded {
+    display: flex;
   }
 }
 

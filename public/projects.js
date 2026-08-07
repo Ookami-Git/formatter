@@ -97,6 +97,9 @@
     if (!modal) return;
     modal.style.display = visible ? 'flex' : 'none';
     if (visible) {
+      // Une fenêtre attend une action : l'écran d'attente d'ouverture n'a plus
+      // lieu d'être — connexion à la forge, assistant d'initialisation…
+      if (window.AppBoot) AppBoot.hide();
       if (overlay) overlay.style.display = 'block';
     } else if (!isAnyLayerOpen()) {
       if (overlay) overlay.style.display = 'none';
@@ -607,7 +610,7 @@
     state.sourceBranch = openResult.sourceBranch;
     state.availableConfigs = openResult.availableConfigs || [];
 
-    $('project-setup-title').textContent = '⚙️ Initialiser le projet';
+    $('project-setup-title').textContent = 'Initialiser le projet';
     $('btn-project-setup-confirm').textContent = 'Créer .formatter.yml et poursuivre';
     $('project-setup-intro').innerHTML =
       `Le projet <strong>${escapeHtml(openResult.project.name)}</strong> ne contient pas encore de `
@@ -620,7 +623,6 @@
     updateSetupRefVisibility();
     $('setup-output').value = '';
     $('setup-format').value = '';
-    $('setup-keep-empty').checked = false;
 
     hideStatus('project-setup-status');
     toggleModal('project-setup-modal', true);
@@ -636,7 +638,7 @@
     if (!state.project || !state.manifest) return;
     setupMode = 'edit';
 
-    $('project-setup-title').textContent = '⚙️ Paramètres du projet';
+    $('project-setup-title').textContent = 'Paramètres du projet';
     $('btn-project-setup-confirm').textContent = 'Enregistrer les paramètres';
     $('project-setup-intro').innerHTML =
       `Paramètres inscrits dans <code>${escapeHtml(state.manifestPath)}</code> pour `
@@ -649,11 +651,6 @@
     updateSetupRefVisibility();
     $('setup-output').value = state.manifest.output.path || '';
     $('setup-format').value = state.manifest.output.format || '';
-
-    // L'état affiché dans le panneau de sortie est ce que l'utilisateur a sous
-    // les yeux : c'est lui qui sera inscrit dans le manifeste.
-    const keepEmpty = document.getElementById('chk-keep-empty');
-    $('setup-keep-empty').checked = keepEmpty ? !!keepEmpty.checked : !!state.manifest.output.keepEmpty;
 
     hideStatus('project-setup-status');
     toggleModal('project-setup-modal', true);
@@ -672,6 +669,10 @@
     const outputPath = $('setup-output').value.trim();
     if (!outputPath) return null;
 
+    // Le sort des valeurs vides se règle sur l'aperçu, là où on en voit l'effet.
+    // Cette fenêtre ne le redemande pas : elle enregistre ce qui y est coché.
+    const keepEmpty = document.getElementById('chk-keep-empty');
+
     return {
       version: 1,
       config: {
@@ -682,7 +683,9 @@
         path: outputPath,
         // Vide : le serveur déduit le format de l'extension.
         format: $('setup-format').value,
-        keepEmpty: $('setup-keep-empty').checked
+        keepEmpty: keepEmpty
+          ? !!keepEmpty.checked
+          : !!(state.manifest && state.manifest.output.keepEmpty)
       }
     };
   }
@@ -811,8 +814,7 @@
     if (result.manifest.output.format) {
       setFormat(result.manifest.output.format);
     }
-    const keepEmpty = document.getElementById('chk-keep-empty');
-    if (keepEmpty) keepEmpty.checked = !!result.manifest.output.keepEmpty;
+    if (typeof setKeepEmpty === 'function') setKeepEmpty(result.manifest.output.keepEmpty);
 
     const values = options.values
       || result.values
@@ -1041,21 +1043,22 @@
    * Barre de projet, publication
    * ================================================================ */
 
+  /**
+   * Le projet ouvert n'a plus sa propre barre : son nom, sa branche de travail
+   * et son fichier généré sont écrits par l'en-tête unique, qui vient les
+   * chercher ici (`FormatterProjects.identity`). `project-open` sur le corps du
+   * document suffit à faire apparaître ce qui ne concerne qu'un projet — le
+   * bouton « Publier… », le bloc « Projet Git » du menu — et à faire disparaître
+   * les sélecteurs de schéma, imposé par `.formatter.yml`.
+   */
   function renderProjectBar() {
-    const bar = $('project-bar');
-    // Le schéma est imposé par .formatter.yml : le sélecteur de configuration
-    // n'a plus de sens tant que ce projet est ouvert.
     document.body.classList.toggle('project-open', !!state.project);
+    if (typeof updateAppHeader === 'function') updateAppHeader();
+  }
 
-    if (!state.project) {
-      bar.style.display = 'none';
-      return;
-    }
-
-    bar.style.display = 'flex';
-    const nameLink = $('project-bar-name');
-    nameLink.textContent = state.project.label || state.project.name;
-    nameLink.href = state.project.webUrl || '#';
+  // Ce que l'en-tête affiche d'un projet ouvert. `null` : il n'y en a pas.
+  function projectIdentity() {
+    if (!state.project || !state.manifest) return null;
 
     let pending = '';
     if (state.pendingCommit && !state.workBranchExisted) {
@@ -1066,16 +1069,22 @@
       pending = ' <span title="Paramètres modifiés côté serveur, pas encore publiés sur la forge">(paramètres à publier)</span>';
     }
 
-    $('project-bar-meta').innerHTML =
-      `<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>${pending}`
-      + ` · <span title="Fichier généré">${escapeHtml(state.manifest.output.path)}</span>`;
+    return {
+      name: state.project.label || state.project.name,
+      url: state.project.webUrl || '',
+      meta:
+        `<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>${pending}`
+        + `<span class="hdr-dot">•</span><span title="Fichier généré">`
+        + `${escapeHtml(state.manifest.output.path)}</span>`
+    };
   }
 
+  // Bande de message commune à toute l'application, sous l'en-tête.
   function setProjectStatus(message, type, isHtml = false) {
     const element = $('project-bar-status');
     if (!element) return;
     element.style.display = 'block';
-    element.className = `project-bar-status projects-status-${type || 'info'}`;
+    element.className = `notice notice-${type || 'info'}`;
     if (isHtml) {
       element.innerHTML = message;
     } else {
@@ -1482,10 +1491,9 @@
     state.pushForce = false;
     document.body.classList.remove('project-open');
 
-    const bar = $('project-bar');
-    if (bar) bar.style.display = 'none';
     const status = $('project-bar-status');
     if (status) status.style.display = 'none';
+    if (typeof updateAppHeader === 'function') updateAppHeader();
   }
 
   // Quitter le projet ramène là d'où l'on vient : l'accueil.
@@ -1528,10 +1536,13 @@
   function rememberProject() {
     if (!state.project || !state.project.path) return;
 
+    // `label` porte le nom qualifié de la forge (« Groupe / Sous-groupe /
+    // Projet ») : la carte n'en veut que le nom nu, la hiérarchie étant déjà
+    // rendue par le chemin juste en dessous.
     const entry = {
       providerId: state.providerId,
       projectPath: state.project.path,
-      label: state.project.label || state.project.name,
+      name: state.project.name || state.project.label,
       branch: state.sourceBranch || ''
     };
 
@@ -1546,6 +1557,36 @@
     renderRecents();
   }
 
+  // Le nom nu du projet, sans sa hiérarchie. Les entrées écrites avant
+  // n'ont qu'un `label` qualifié par la forge (« Groupe / Sous-groupe /
+  // Projet ») : seul son dernier morceau est le nom.
+  function recentName(entry) {
+    if (entry.name) return entry.name;
+
+    const fromLabel = String(entry.label || '').split('/').pop().trim();
+    if (fromLabel) return fromLabel;
+
+    return entry.projectPath.split('/').filter(Boolean).pop() || entry.projectPath;
+  }
+
+  // Le chemin est affiché en entier : c'est lui qui distingue deux projets
+  // homonymes, l'abréger revient à perdre l'information qu'on vient chercher.
+  // Il passe donc à la ligne plutôt que d'être tronqué — de préférence sur un
+  // séparateur (`<wbr>`), pour que chaque ligne reste une suite de groupes
+  // lisible. Le dernier segment est le projet lui-même : il est mis en avant,
+  // le reste de la hiérarchie s'efface derrière.
+  function renderPath(projectPath) {
+    const segments = String(projectPath || '').split('/').filter(Boolean);
+    if (segments.length === 0) return '';
+
+    return segments
+      .map((segment, index) => {
+        const isLast = index === segments.length - 1;
+        return `<span class="home-recent-crumb${isLast ? ' is-project' : ''}">${escapeHtml(segment)}</span>`;
+      })
+      .join('<span class="home-recent-sep" aria-hidden="true">/</span><wbr>');
+  }
+
   function renderRecents() {
     const section = $('home-recents-section');
     const container = $('home-recents');
@@ -1556,6 +1597,8 @@
     container.innerHTML = '';
 
     recents.forEach(entry => {
+      const name = recentName(entry);
+
       const card = document.createElement('div');
       card.className = 'home-recent';
       card.setAttribute('role', 'button');
@@ -1571,8 +1614,11 @@
           </svg>
         </span>
         <span class="home-recent-text">
-          <span class="home-recent-name">${escapeHtml(entry.label || entry.projectPath)}</span>
-          <span class="home-recent-meta">${escapeHtml(entry.projectPath)}${entry.branch ? ` · ${escapeHtml(entry.branch)}` : ''}</span>
+          <span class="home-recent-name">${escapeHtml(name)}</span>
+          <span class="home-recent-meta">
+            <span class="home-recent-path">${renderPath(entry.projectPath)}</span>
+            ${entry.branch ? `<span class="home-recent-branch">${escapeHtml(entry.branch)}</span>` : ''}
+          </span>
         </span>
       `;
 
@@ -1589,7 +1635,7 @@
       forget.type = 'button';
       forget.className = 'home-recent-forget';
       forget.title = 'Retirer de la liste';
-      forget.setAttribute('aria-label', `Retirer ${entry.label || entry.projectPath} de la liste`);
+      forget.setAttribute('aria-label', `Retirer ${entry.projectPath} de la liste`);
       forget.textContent = '✕';
       forget.addEventListener('click', event => {
         event.stopPropagation();
@@ -1803,16 +1849,12 @@
     $('btn-close-project-delete').addEventListener('click', () => toggleModal('project-delete-modal', false));
     $('btn-project-delete-confirm').addEventListener('click', confirmWorkspaceDelete);
 
-    $('btn-project-diff').addEventListener('click', openPushModal);
+    // Un seul chemin vers la publication : « Publier… » ouvre l'aperçu des
+    // modifications, qui porte la confirmation. L'ancien bouton « Modifications »
+    // ouvrait exactement la même fenêtre — deux libellés pour un seul geste.
     $('btn-project-push').addEventListener('click', openPushModal);
     $('btn-close-project-push').addEventListener('click', () => toggleModal('project-push-modal', false));
     $('btn-project-push-confirm').addEventListener('click', confirmPush);
-
-    $('btn-project-close').addEventListener('click', () => {
-      if (confirm('Fermer le projet et revenir à l’accueil ? Les modifications non publiées seront perdues.')) {
-        leaveProject();
-      }
-    });
 
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && isAnyLayerOpen()) closeAllLayers();
@@ -1827,6 +1869,10 @@
     // app.js interroge cet état avant de rejouer l'historique : un projet ouvert
     // ne doit pas être écrasé par un rechargement de schéma.
     isOpen: () => !!state.project,
+
+    // Nom, lien vers la forge et ligne de contexte du projet ouvert : l'en-tête
+    // unique les affiche, personne d'autre ne les rend.
+    identity: projectIdentity,
 
     // Le routeur en tire l'adresse du projet ouvert.
     context: () => (state.project ? {

@@ -388,6 +388,9 @@ class GraphEngine {
     this.zoom = 1;
     this.MIN_ZOOM = 0.3;
     this.MAX_ZOOM = 2.5;
+    // Le cadrage n'appartient qu'à son utilisateur : gelé le temps d'une
+    // reconstruction déclenchée par quelqu'un d'autre (voir withFrozenViewport).
+    this.viewportFrozen = false;
 
     // Drag state
     this.isPanning = false;
@@ -780,8 +783,28 @@ class GraphEngine {
     this.updateAllConnections();
   }
 
+  /**
+   * Exécute une reconstruction sans toucher au cadrage.
+   *
+   * `fitView` et `scrollToNode` répondent à un geste local — entrer dans un
+   * objet, poser une carte. Déclenchés par la reconstruction que provoque le
+   * document d'un autre participant, ils recadraient l'écran de tout le monde
+   * dès que quelqu'un ajoutait un bloc : le contenu doit arriver, la vue non.
+   */
+  withFrozenViewport(run) {
+    const previous = this.viewportFrozen;
+    this.viewportFrozen = true;
+    try {
+      run();
+    } finally {
+      this.viewportFrozen = previous;
+    }
+  }
+
   fitView() {
-    const visibleNodes = [...this.nodes.values()].filter(node => 
+    if (this.viewportFrozen) return;
+
+    const visibleNodes = [...this.nodes.values()].filter(node =>
       node.id === 'global' || node.parentId === this.currentParentId
     );
 
@@ -2473,6 +2496,8 @@ class GraphEngine {
   }
 
   scrollToNode(nodeId) {
+    if (this.viewportFrozen) return;
+
     const node = this.nodes.get(nodeId);
     if (!node || !node.el || !this.canvasWrapper) return;
     this.canvasWrapper.focus({ preventScroll: true });
@@ -3329,6 +3354,19 @@ class GraphEngine {
       });
     }
 
+    // Mode grand : l'aperçu recouvre la vue graphique le temps de la relecture.
+    const expandBtn = document.getElementById('graph-output-expand-btn');
+    if (expandBtn) {
+      expandBtn.addEventListener('click', () => this.toggleOutputExpanded());
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !this.outputPanel.classList.contains('expanded')) return;
+        // Le tiroir de configuration passe avant : il est au-dessus de l'aperçu.
+        if (this.drawer.classList.contains('open') || this.modal.classList.contains('open')) return;
+        e.preventDefault();
+        this.toggleOutputExpanded(false);
+      });
+    }
+
     // Copy button in graph mode
     const copyBtn = document.getElementById('graph-btn-copy');
     if (copyBtn) {
@@ -3340,14 +3378,44 @@ class GraphEngine {
             copyBtn.title = 'Code copié';
             copyBtn.setAttribute('aria-label', 'Code copié');
             setTimeout(() => {
-              copyBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2 2v1"/></svg><span class="graph-copy-label">Copier</span>`;
-              copyBtn.title = 'Copier le code';
-              copyBtn.setAttribute('aria-label', 'Copier le code');
+              copyBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="graph-copy-label">Copier</span>`;
+              copyBtn.title = 'Copier le fichier généré';
+              copyBtn.setAttribute('aria-label', 'Copier le fichier généré');
             }, 2000);
           });
         }
       });
     }
+  }
+
+  /**
+   * Bascule l'aperçu en mode grand (plein écran sur la vue graphique) et
+   * inversement. Sans argument, l'état est inversé.
+   */
+  toggleOutputExpanded(force) {
+    const expandBtn = document.getElementById('graph-output-expand-btn');
+    const expanded = this.outputPanel.classList.toggle('expanded', force);
+
+    // On sort du mode réduit en entrant en mode grand : les deux états
+    // décrivent la même largeur de panneau et se contrediraient au retour.
+    if (expanded && this.outputPanel.classList.contains('collapsed')) {
+      document.getElementById('graph-output-collapse-btn')?.click();
+    }
+
+    if (!expandBtn) return;
+    expandBtn.setAttribute('aria-pressed', String(expanded));
+    const label = expanded ? "Réduire l'aperçu (Échap)" : "Agrandir l'aperçu en plein écran";
+    expandBtn.title = label;
+    expandBtn.setAttribute('aria-label', label);
+    expandBtn.innerHTML = expanded
+      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+           <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/>
+           <line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>
+         </svg>`
+      : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+           <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+           <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+         </svg>`;
   }
 
   initToolbarButtons() {
@@ -3357,9 +3425,10 @@ class GraphEngine {
     const arrangeBtn = document.getElementById('graph-btn-arrange');
     if (arrangeBtn) arrangeBtn.addEventListener('click', () => this.arrangeGraph());
 
-    const resetZoomBtn = document.getElementById('graph-btn-reset-zoom');
-    if (resetZoomBtn) {
-      resetZoomBtn.addEventListener('click', () => {
+    // Le niveau de zoom est lui-même la commande de remise à 100 % : un bouton
+    // « 1:1 » séparé disait la même chose que « Tout afficher » juste à côté.
+    if (this.zoomIndicator) {
+      this.zoomIndicator.addEventListener('click', () => {
         this.zoom = 1;
         this.panX = 0;
         this.panY = 0;
@@ -3552,6 +3621,10 @@ class GraphEngine {
    * navigation et le tiroir ouvert sont donc mémorisés par chemin, puis
    * rétablis, pour ne pas éjecter l'utilisateur de ce qu'il était en train
    * d'éditer parce que quelqu'un a ajouté un élément ailleurs.
+   *
+   * Le cadrage (translation et zoom) est gelé pour la même raison : la carte
+   * ajoutée par quelqu'un d'autre doit apparaître, sans recadrer l'écran de
+   * celui qui lisait ailleurs. Seul un geste local déplace la vue.
    */
   reloadFromData(formData, schema) {
     const contextNode = this.currentParentId ? this.nodes.get(this.currentParentId) : null;
@@ -3562,19 +3635,21 @@ class GraphEngine {
     const drawerPath = drawerNode && drawerNode.id !== 'global' ? this.getNodePathString(drawerNode) : null;
     const drawerWasGlobal = this.activeDrawerNodeId === 'global';
 
-    this.fromFormData(formData, schema);
+    this.withFrozenViewport(() => {
+      this.fromFormData(formData, schema);
 
-    if (contextPath) {
-      const contextId = this.findNodeIdByPath(contextPath);
-      if (contextId) this.enterNode(contextId);
-    }
+      if (contextPath) {
+        const contextId = this.findNodeIdByPath(contextPath);
+        if (contextId) this.enterNode(contextId);
+      }
 
-    if (drawerWasOpen) {
-      const targetId = drawerWasGlobal ? 'global' : this.findNodeIdByPath(drawerPath);
-      // L'élément édité vient peut-être d'être supprimé par quelqu'un d'autre.
-      if (targetId && this.nodes.has(targetId)) this.openDrawer(targetId);
-      else this.closeDrawer();
-    }
+      if (drawerWasOpen) {
+        const targetId = drawerWasGlobal ? 'global' : this.findNodeIdByPath(drawerPath);
+        // L'élément édité vient peut-être d'être supprimé par quelqu'un d'autre.
+        if (targetId && this.nodes.has(targetId)) this.openDrawer(targetId);
+        else this.closeDrawer();
+      }
+    });
   }
 
   extractDrawerValues() {

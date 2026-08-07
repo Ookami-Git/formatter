@@ -15,6 +15,50 @@ let hasUnsavedChanges = false;
 let deepLinkBootPending = false;
 let deepLinkBootTimer = null;
 
+/* ==================================================================== *
+ * Écran d'attente d'ouverture
+ *
+ * Le voile est posé dès l'analyse du document (script en tête de `<body>`) :
+ * une adresse d'édition ouvre sur une attente nommée, jamais sur l'accueil,
+ * où l'utilisateur chercherait où cliquer pendant que le projet se charge.
+ * Il est levé par ce qui prend le relais : le formulaire, une fenêtre de
+ * connexion, ou l'accueil quand l'ouverture échoue.
+ * ==================================================================== */
+
+// Une attente sans issue est pire que l'accueil : passé ce délai, la sortie de
+// secours (un lien vers `/`, qui recharge la page) est proposée sans attendre
+// le garde-fou.
+const BOOT_ESCAPE_DELAY = 8000;
+let bootEscapeTimer = null;
+
+function showBootLoader(title, detail) {
+  const loader = document.getElementById('boot-loader');
+  if (!loader) return;
+
+  const elTitle = document.getElementById('boot-loader-title');
+  const elDetail = document.getElementById('boot-loader-detail');
+  const elEscape = document.getElementById('boot-loader-escape');
+  if (elTitle) elTitle.textContent = title || 'Ouverture…';
+  if (elDetail) elDetail.textContent = detail || '';
+  if (elEscape) elEscape.style.display = 'none';
+
+  loader.style.display = 'flex';
+
+  clearTimeout(bootEscapeTimer);
+  bootEscapeTimer = setTimeout(() => {
+    if (elEscape) elEscape.style.display = '';
+  }, BOOT_ESCAPE_DELAY);
+}
+
+function hideBootLoader() {
+  clearTimeout(bootEscapeTimer);
+  const loader = document.getElementById('boot-loader');
+  if (loader) loader.style.display = 'none';
+}
+
+// La couche projets lève le voile dès qu'une fenêtre demande une action.
+window.AppBoot = { show: showBootLoader, hide: hideBootLoader };
+
 /**
  * Rend la main au démarrage standard.
  * @param {boolean} handled La couche projets a-t-elle ouvert le projet ?
@@ -23,6 +67,7 @@ function completeDeepLinkBoot(handled) {
   if (!deepLinkBootPending) return Promise.resolve(false);
   deepLinkBootPending = false;
   clearTimeout(deepLinkBootTimer);
+  hideBootLoader();
 
   if (handled) return Promise.resolve(true);
 
@@ -54,6 +99,10 @@ const elSchemaStatus = document.getElementById('schema-status');
 const elAppVersion = document.getElementById('app-version');
 const elBtnRefresh = document.getElementById('btn-refresh');
 const elBtnHome = document.getElementById('btn-home');
+const elHdrMark = document.getElementById('hdr-mark');
+const elForgeLink = document.getElementById('project-forge-link');
+const elBtnMore = document.getElementById('btn-more');
+const elMenuMore = document.getElementById('menu-more');
 const elHomeView = document.getElementById('home-view');
 const elFormFieldsContainer = document.getElementById('form-fields-container');
 
@@ -61,6 +110,7 @@ const elCodeOutput = document.getElementById('code-output');
 const elBtnCopy = document.getElementById('btn-copy');
 const elCopyText = document.getElementById('copy-text');
 const elChkKeepEmpty = document.getElementById('chk-keep-empty');
+const elChkKeepEmptyGraph = document.getElementById('graph-chk-keep-empty');
 const elTabBarContainer = document.getElementById('tab-bar-container');
 
 // Sync / Import elements
@@ -101,9 +151,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (route.name !== 'edit') {
     // Rien de demandé : l'application s'ouvre sur son point de départ.
+    hideBootLoader();
     showHome({ keepUrl: true });
   } else if (route.source === 'git') {
     // L'ouverture est menée par la couche projets : le schéma vient du dépôt.
+    // L'accueil est préparé sous le voile, pour être prêt si elle échoue.
     deepLinkBootPending = true;
     showHome({ keepUrl: true });
     announceProjectOpening(route);
@@ -111,10 +163,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // muet… l'application ne doit pas rester bloquée sur ce message.
     deepLinkBootTimer = setTimeout(() => completeDeepLinkBoot(false), 20000);
   } else {
+    // Le schéma peut demander un clonage côté serveur : l'éditeur n'apparaît
+    // qu'une fois le formulaire construit, jamais vide entre-temps.
+    showBootLoader('Chargement du schéma…', route.configId || '');
     showEditor();
-    loadConfig(false).then(() => {
-      if (window.AppRouter) AppRouter.applyView(route);
-    });
+    loadConfig(false)
+      .then(() => {
+        if (window.AppRouter) AppRouter.applyView(route);
+      })
+      .finally(hideBootLoader);
   }
 
   loadApplicationVersion();
@@ -157,7 +214,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (shared && reloaded) FormatterRealtime.announceSchemaReload();
   });
   elBtnCopy.addEventListener('click', copyToClipboard);
-  elChkKeepEmpty.addEventListener('change', updateLiveOutput);
+  elChkKeepEmpty.addEventListener('change', onKeepEmptyChanged);
+  if (elChkKeepEmptyGraph) elChkKeepEmptyGraph.addEventListener('change', onKeepEmptyChanged);
   elFormFieldsContainer.addEventListener('input', markConfigDirty);
   elFormFieldsContainer.addEventListener('change', markConfigDirty);
 
@@ -203,6 +261,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Sortie unique de l'éditeur : cette flèche vaut aussi bien pour un schéma
+  // seul que pour un projet Git ouvert, qu'elle referme au passage. C'est ce qui
+  // permet de n'avoir ni bouton « Accueil » ni croix « Fermer le projet ».
   if (elBtnHome) {
     elBtnHome.addEventListener('click', () => {
       if (!confirmLeaveEditor()) return;
@@ -210,6 +271,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showHome({ push: true });
     });
   }
+
+  initMoreMenu();
 
   // Boutons Précédent / Suivant du navigateur
   if (window.AppRouter) AppRouter.onNavigate(handleRouteChange);
@@ -259,8 +322,11 @@ function showHome(options = {}) {
   if (homeStatus) homeStatus.style.display = 'none';
 
   elAppTitle.textContent = 'Formulaire Dynamique';
-  elAppDescription.textContent = 'Choisissez un point de départ.';
-  if (elConfigPath) elConfigPath.textContent = '—';
+  elAppTitle.title = '';
+  elAppDescription.textContent = 'Générateur de configuration';
+  if (elHdrMark) elHdrMark.textContent = '⚡';
+  if (elForgeLink) elForgeLink.style.display = 'none';
+  if (elConfigPath) elConfigPath.textContent = '';
 
   if (!options.keepUrl && window.AppRouter) {
     AppRouter.navigate({ name: 'home' }, { push: !!options.push });
@@ -303,10 +369,67 @@ function applyModeVisibility() {
 window.AppViews = { showHome, showEditor };
 
 // Quitter l'éditeur emporte les saisies non publiées : on ne le fait pas dans
-// le dos de l'utilisateur.
+// le dos de l'utilisateur. Un projet Git ouvert est refermé du même geste, ce
+// qui vaut confirmation même sans saisie en cours.
 function confirmLeaveEditor() {
-  if (currentView !== 'editor' || !hasUnsavedChanges) return true;
-  return confirm('Revenir à l’accueil ? Les modifications non publiées seront perdues.');
+  if (currentView !== 'editor') return true;
+
+  const projectOpen = !!(window.FormatterProjects && FormatterProjects.isOpen());
+  if (!hasUnsavedChanges && !projectOpen) return true;
+
+  return confirm(projectOpen
+    ? 'Fermer le projet et revenir à l’accueil ? Les modifications non publiées seront perdues.'
+    : 'Revenir à l’accueil ? Les modifications non publiées seront perdues.');
+}
+
+/* ==================================================================== *
+ * Menu « … » de l'en-tête
+ *
+ * Tout ce qui n'est ni la vue, ni l'action du moment, y descend : importer,
+ * recharger le schéma, régler le projet, changer sa branche source, supprimer
+ * sa copie locale. Chaque entrée porte une phrase qui dit ce qu'elle fait —
+ * c'est ce qui évite deux boutons voisins nommés par des synonymes.
+ * ==================================================================== */
+
+function setMoreMenuOpen(open) {
+  if (!elBtnMore || !elMenuMore) return;
+  elMenuMore.hidden = !open;
+  elBtnMore.setAttribute('aria-expanded', String(open));
+
+  // L'infobulle native du navigateur s'affiche sous le curseur, donc par-dessus
+  // le panneau ouvert, et aucun z-index ne la déplace : elle est retirée le temps
+  // de l'ouverture. `aria-label` reste, la commande garde son nom accessible.
+  if (open) {
+    elBtnMore.removeAttribute('title');
+  } else {
+    elBtnMore.title = 'Autres actions';
+  }
+}
+
+function initMoreMenu() {
+  if (!elBtnMore || !elMenuMore) return;
+
+  elBtnMore.addEventListener('click', event => {
+    event.stopPropagation();
+    setMoreMenuOpen(elMenuMore.hidden);
+  });
+
+  // Une commande choisie referme le menu : la fenêtre qu'elle ouvre, ou la
+  // confirmation qu'elle demande, prend le relais.
+  elMenuMore.addEventListener('click', event => {
+    if (event.target.closest('.hdr-menu-item')) setMoreMenuOpen(false);
+  });
+
+  document.addEventListener('click', event => {
+    if (!elMenuMore.hidden && !event.target.closest('.hdr-menu')) setMoreMenuOpen(false);
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !elMenuMore.hidden) {
+      setMoreMenuOpen(false);
+      elBtnMore.focus();
+    }
+  });
 }
 
 /**
@@ -345,11 +468,12 @@ function handleRouteChange(target) {
     // La couche projets rend elle-même compte de son échec sur l'accueil.
     showHome({ keepUrl: true });
     announceProjectOpening(target);
+    // `openAt` ne rejette pas : succès comme échec, l'attente se termine ici.
     FormatterProjects.openAt({
       providerId: target.providerId,
       projectPath: target.projectPath,
       branch: target.branch
-    });
+    }).then(hideBootLoader);
     return;
   }
 
@@ -357,7 +481,10 @@ function handleRouteChange(target) {
   if ((target.configId || '') !== (activeConfigId || '')) {
     branchesLoaded = false;
     urlOptionsCache.clear();
-    loadConfig(false).then(() => AppRouter.applyView(target));
+    showBootLoader('Chargement du schéma…', target.configId || '');
+    loadConfig(false)
+      .then(() => AppRouter.applyView(target))
+      .finally(hideBootLoader);
     return;
   }
   AppRouter.applyView(target);
@@ -487,6 +614,9 @@ async function loadApplicationVersion() {
 
 // Toggle UI views on success or error of loading schema config
 function updateUIForError(error) {
+  // La raison de l'échec est à l'écran : plus rien ne justifie d'attendre.
+  hideBootLoader();
+
   const mainView = document.getElementById('main-form-view');
   const graphView = document.getElementById('graph-view');
   if (mainView) mainView.style.display = 'none';
@@ -525,6 +655,10 @@ function updateUIForSuccess() {
  * @param {object} route
  */
 function announceProjectOpening(route) {
+  // Le voile porte l'attente ; le message d'accueil reste écrit dessous, pour
+  // le cas où une fenêtre de connexion le fait tomber.
+  showBootLoader('Ouverture du projet…', route.projectPath || '');
+
   const status = document.getElementById('home-status');
   if (status) {
     status.style.display = 'block';
@@ -747,46 +881,105 @@ function pathBasename(pathStr) {
   return pathStr.split(/[\\/]/).pop();
 }
 
-function updateAppHeader() {
-  if (!appSchema) return;
-
-  elAppTitle.textContent = "Formulaire de Configuration";
-
-  const sourceName = currentConfigMeta ? pathBasename(currentConfigMeta.source) : '';
-  const sourceTypeLabel = currentConfigMeta && currentConfigMeta.sourceType === 'git' ? 'Git' : 'Local';
-  const sourceTypeClass = currentConfigMeta ? currentConfigMeta.sourceType : 'local';
-
-  let schemaTitle = '';
-
-  if (isMultiDoc) {
-    const activeSchema = appSchema[activeTabIndex].schema;
-    schemaTitle = activeSchema.title || 'Multi-documents';
-  } else {
-    schemaTitle = appSchema.title || 'Configuration';
-  }
-
-  let subtitleHtml = `Schéma : <strong>${schemaTitle}</strong>`;
-  if (currentConfigMeta) {
-    subtitleHtml += ` <span class="header-separator">•</span> Source : <span class="source-tag source-${sourceTypeClass}" title="${currentConfigMeta.source}">${sourceName} (${sourceTypeLabel})</span>`;
-  }
-
-  elAppDescription.innerHTML = subtitleHtml;
+function escapeForHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function setLoadingState(isLoading) {
-  if (isLoading) {
-    elBtnRefresh.classList.add('loading-spin');
-    elBtnRefresh.disabled = true;
-  } else {
-    elBtnRefresh.classList.remove('loading-spin');
-    elBtnRefresh.disabled = false;
+/**
+ * L'identité de ce qui est édité, écrite une seule fois, au même endroit.
+ *
+ * Un projet Git ouvert est l'objet du travail : c'est son nom qui titre
+ * l'en-tête, et le schéma n'est plus qu'un de ses paramètres, rappelé sur la
+ * ligne de contexte. Sans projet, le titre est celui du schéma lui-même — le
+ * générique « Formulaire de Configuration » ne désignait rien.
+ */
+function updateAppHeader() {
+  const schemaTitle = appSchema
+    ? (isMultiDoc
+      ? (appSchema[activeTabIndex].schema.title || 'Multi-documents')
+      : (appSchema.title || 'Configuration'))
+    : '';
+
+  const project = (window.FormatterProjects && FormatterProjects.identity)
+    ? FormatterProjects.identity()
+    : null;
+
+  if (project) {
+    if (elHdrMark) elHdrMark.textContent = '📁';
+    elAppTitle.textContent = project.name;
+    elAppTitle.title = project.name;
+
+    if (elForgeLink) {
+      elForgeLink.href = project.url || '#';
+      elForgeLink.style.display = project.url ? '' : 'none';
+    }
+
+    elAppDescription.innerHTML = schemaTitle
+      ? `${project.meta}<span class="hdr-dot">•</span>schéma <strong>${escapeForHtml(schemaTitle)}</strong>`
+      : project.meta;
+    return;
   }
+
+  if (elForgeLink) elForgeLink.style.display = 'none';
+  if (elHdrMark) elHdrMark.textContent = '⚡';
+
+  if (!appSchema) return;
+
+  elAppTitle.textContent = schemaTitle;
+  elAppTitle.title = schemaTitle;
+
+  if (currentConfigMeta) {
+    const sourceName = pathBasename(currentConfigMeta.source);
+    const sourceTypeLabel = currentConfigMeta.sourceType === 'git' ? 'Git' : 'Local';
+    elAppDescription.innerHTML =
+      `<span class="source-tag source-${currentConfigMeta.sourceType}" `
+      + `title="${escapeForHtml(currentConfigMeta.source)}">`
+      + `${escapeForHtml(sourceName)} (${sourceTypeLabel})</span>`;
+  } else {
+    elAppDescription.textContent = '';
+  }
+}
+
+// Le rechargement du schéma vit dans le menu « … » : pendant l'opération, la
+// commande est simplement rendue inopérante — c'est l'état du pied de page qui
+// dit ce qui se passe.
+function setLoadingState(isLoading) {
+  if (!elBtnRefresh) return;
+  elBtnRefresh.disabled = isLoading;
 }
 
 function setStatus(text, colorClass) {
   elSchemaStatus.textContent = text;
   const dot = elSchemaStatus.previousElementSibling;
   dot.className = `status-dot ${colorClass}`;
+}
+
+/* ==================================================================== *
+ * Sort des valeurs vides
+ *
+ * Un seul réglage, un seul état. La case est présente dans les deux vues, au
+ * même endroit relatif — à côté de l'aperçu dont elle change le contenu — mais
+ * une seule des deux est à l'écran, et `chk-keep-empty` reste la case que tous
+ * les générateurs interrogent.
+ * ==================================================================== */
+
+function setKeepEmpty(value) {
+  const keep = !!value;
+  if (elChkKeepEmpty) elChkKeepEmpty.checked = keep;
+  if (elChkKeepEmptyGraph) elChkKeepEmptyGraph.checked = keep;
+}
+
+function onKeepEmptyChanged(event) {
+  setKeepEmpty(event.target.checked);
+
+  if (typeof currentMode !== 'undefined' && currentMode === 'graph'
+      && typeof updateGraphOutput === 'function') {
+    updateGraphOutput();
+  } else {
+    updateLiveOutput();
+  }
 }
 
 // Set Output Format (YAML / JSON / HCL)
@@ -3929,6 +4122,7 @@ function applySyncContext() {
   const isImport = syncMode === 'import';
 
   const commitButton = document.getElementById('btn-git-commit');
+  const pullButton = document.getElementById('btn-git-pull');
   const destGroup = document.getElementById('sync-dest-group');
   const pullLabel = document.getElementById('sync-pull-label');
   const title = document.getElementById('sync-modal-title');
@@ -3939,8 +4133,8 @@ function applySyncContext() {
 
   if (title) {
     title.textContent = isImport
-      ? '📋 Importer une configuration'
-      : (isRead ? '🔗 Dépôt Git non déclaré' : '📤 Écrire dans le dépôt');
+      ? 'Importer une configuration'
+      : (isRead ? 'Dépôt Git non déclaré' : 'Écrire dans le dépôt');
   }
 
   // Avant l'éditeur, il n'y a rien à écrire : ni branche de destination, ni commit.
@@ -3948,6 +4142,12 @@ function applySyncContext() {
   if (commitButton) commitButton.style.display = isRead ? 'none' : '';
   if (pullLabel) {
     pullLabel.textContent = isRead ? 'Lire le fichier et ouvrir l’éditeur' : 'Relire le fichier du dépôt';
+  }
+  // En lecture, « écrire » n'est pas encore une option : le bouton de lecture
+  // porte seul l'action, et prend donc l'accent.
+  if (pullButton) {
+    pullButton.classList.toggle('btn-primary', isRead);
+    pullButton.classList.toggle('btn-secondary', !isRead);
   }
 
   if (hint) {
@@ -4116,14 +4316,15 @@ async function handleGitCommit() {
       throw new Error(result.error || `Erreur serveur (HTTP ${response.status})`);
     }
 
-    let statusHtml = `Succès ! Modifié poussé sur la branche <strong style="font-family: var(--font-mono);">${result.destBranch}</strong>. `;
-    if (!result.pushedDirectly) {
-      statusHtml += `<a href="${result.mergeRequestUrl}" target="_blank" class="status-link" style="text-decoration: underline; font-weight: 600; color: #a5b4fc;">Créer/Consulter la Merge/Pull Request ↗</a>`;
-    } else {
-      statusHtml += `<a href="${result.mergeRequestUrl}" target="_blank" class="status-link" style="text-decoration: underline; font-weight: 600; color: #a5b4fc;">Consulter les fichiers sur Git ↗</a>`;
-    }
-
-    showSyncStatus(statusHtml, "success", true);
+    const linkLabel = result.pushedDirectly
+      ? 'Voir le fichier sur la forge ↗'
+      : 'Ouvrir la merge / pull request ↗';
+    showSyncStatus(
+      `Fichier poussé sur <code>${escapeForHtml(result.destBranch)}</code>. `
+      + `<a href="${escapeForHtml(result.mergeRequestUrl)}" target="_blank" rel="noopener">${linkLabel}</a>`,
+      'success',
+      true
+    );
   } catch (error) {
     showSyncStatus(`Erreur de Commit : ${error.message}`, "danger");
   } finally {
@@ -4131,34 +4332,17 @@ async function handleGitCommit() {
   }
 }
 
+// Même coquille de message que partout ailleurs dans l'application (`.notice`).
 function showSyncStatus(message, type, isHtml = false) {
   const statusEl = document.getElementById('git-sync-status');
   if (!statusEl) return;
 
+  statusEl.className = `notice notice-${type || 'info'}`;
   statusEl.style.display = 'block';
   if (isHtml) {
     statusEl.innerHTML = message;
   } else {
     statusEl.textContent = message;
-  }
-
-  statusEl.style.border = '1px solid';
-  if (type === 'success') {
-    statusEl.style.backgroundColor = 'rgba(16, 185, 129, 0.15)';
-    statusEl.style.borderColor = 'rgba(16, 185, 129, 0.3)';
-    statusEl.style.color = '#34d399';
-  } else if (type === 'danger') {
-    statusEl.style.backgroundColor = 'rgba(239, 68, 68, 0.15)';
-    statusEl.style.borderColor = 'rgba(239, 68, 68, 0.3)';
-    statusEl.style.color = '#f87171';
-  } else if (type === 'warning') {
-    statusEl.style.backgroundColor = 'rgba(245, 158, 11, 0.15)';
-    statusEl.style.borderColor = 'rgba(245, 158, 11, 0.3)';
-    statusEl.style.color = '#fbbf24';
-  } else {
-    statusEl.style.backgroundColor = 'rgba(99, 102, 241, 0.15)';
-    statusEl.style.borderColor = 'rgba(99, 102, 241, 0.3)';
-    statusEl.style.color = '#a5b4fc';
   }
 }
 

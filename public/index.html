@@ -29,160 +29,225 @@
 </head>
 
 <body>
+  <!-- ══════════════════════════════════════════════════
+       OUVERTURE D'UN LIEN — écran d'attente
+
+       Une adresse /edit/… désigne déjà ce qu'il faut ouvrir : il n'y a rien
+       à choisir tant que le chargement dure. L'accueil affiché pendant ce
+       temps se lit comme un accueil ordinaire — on y cherche où cliquer sans
+       savoir que quelque chose est déjà en route.
+
+       Le voile est posé pendant l'analyse du document, avant tout script
+       d'application : aucune image intermédiaire n'est affichée.
+       ══════════════════════════════════════════════════ -->
+  <div id="boot-loader" class="boot-loader" style="display: none;" role="status" aria-live="polite">
+    <div class="boot-loader-inner">
+      <div class="spinner"></div>
+      <p class="boot-loader-title" id="boot-loader-title">Ouverture…</p>
+      <p class="boot-loader-detail" id="boot-loader-detail"></p>
+      <!-- Un vrai lien, et non un bouton : la sortie de secours fonctionne même
+           si l'application n'a pas démarré du tout. -->
+      <a id="boot-loader-escape" class="btn-link boot-loader-escape" href="/" style="display: none;">
+        Cela prend plus de temps que prévu — revenir à l'accueil
+      </a>
+    </div>
+  </div>
+  <script>
+    // Seul un lien d'édition ouvre sur une attente : l'accueil, lui, est le
+    // point de départ et s'affiche immédiatement.
+    if (window.location.pathname.indexOf('/edit/') === 0) {
+      document.getElementById('boot-loader').style.display = 'flex';
+
+      // Filet de dernier recours : si aucun script d'application ne prend la
+      // main — fichier non servi, erreur de chargement — l'attente offre
+      // quand même une sortie. Le compte à rebours normal est plus court et
+      // tenu par `app.js`.
+      setTimeout(function () {
+        document.getElementById('boot-loader-escape').style.display = '';
+      }, 15000);
+    }
+  </script>
+
   <div class="app-container">
+    <!-- ══════════════════════════════════════════════════
+         EN-TÊTE UNIQUE — trois zones, jamais plus
+           1. ce qui est édité (et la sortie de secours)
+           2. la vue
+           3. l'action du moment, plus le reste dans un menu
+         ══════════════════════════════════════════════════ -->
     <header class="app-header">
-      <div class="header-main">
-        <div class="brand">
-          <div class="logo-icon">⚡</div>
-          <div class="brand-text">
+      <!-- ── 1. Ce qui est édité ── -->
+      <div class="hdr-context">
+        <button id="btn-home" class="hdr-back" type="button"
+          title="Revenir à l'accueil" aria-label="Revenir à l'accueil">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+        </button>
+
+        <div class="hdr-identity">
+          <div class="hdr-title-line">
+            <span class="hdr-mark" id="hdr-mark" aria-hidden="true">⚡</span>
             <h1 id="app-title">Formulaire Dynamique</h1>
-            <p id="app-description" class="subtitle">Chargement de la configuration...</p>
+            <a id="project-forge-link" class="hdr-forge-link" href="#" target="_blank" rel="noopener"
+              style="display: none;" title="Ouvrir sur la forge Git" aria-label="Ouvrir sur la forge Git">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                <polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line>
+              </svg>
+            </a>
           </div>
+          <p id="app-description" class="hdr-meta">Chargement de la configuration…</p>
         </div>
 
-        <div class="header-actions">
-          <!-- Mode switch -->
-          <div class="mode-switch" role="group" aria-label="Mode d'édition">
-            <button id="btn-mode-form" class="mode-switch-btn" title="Mode formulaire classique">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
-                <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
-              </svg>
-              Formulaire
-            </button>
-            <button id="btn-mode-graph" class="mode-switch-btn active" title="Mode canvas graphique interactif">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
-                <rect x="3" y="14" width="7" height="7" rx="1"/>
-                <path d="M17.5 17.5L21 21M14 10.5h3.5v3.5"/>
-              </svg>
-              Graphique
-            </button>
-          </div>
+        <!-- Sans projet ouvert, c'est ici que le schéma se choisit. Un projet
+             impose le sien via .formatter.yml : ces sélecteurs disparaissent. -->
+        <div id="config-selector-container" class="hdr-picker" style="display: none;">
+          <label for="select-config">Schéma</label>
+          <select id="select-config" class="hdr-picker-input"></select>
+        </div>
+        <div id="branch-selector-container" class="hdr-picker" style="display: none;">
+          <label for="select-git-branch">Branche</label>
+          <select id="select-git-branch" class="hdr-picker-input"></select>
+        </div>
+      </div>
 
-          <!-- Bulles de présence : qui travaille sur le projet ouvert -->
-          <div id="presence-bar" class="presence-bar" style="display: none;" aria-live="polite"
-            title="Utilisateurs présents sur ce projet"></div>
+      <!-- ── 2. La vue ── -->
+      <div class="mode-switch" role="group" aria-label="Vue">
+        <button id="btn-mode-form" class="mode-switch-btn" type="button" title="Saisir dans un formulaire linéaire">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+            <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+          </svg>
+          Formulaire
+        </button>
+        <button id="btn-mode-graph" class="mode-switch-btn active" type="button" title="Saisir sur un canvas de blocs reliés">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <path d="M17.5 17.5L21 21M14 10.5h3.5v3.5"/>
+          </svg>
+          Graphique
+        </button>
+      </div>
 
-          <div class="schema-control-group">
-            <button id="btn-home" class="btn btn-secondary btn-sm" title="Revenir au choix du point de départ">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 10.5 12 3l9 7.5"></path>
-                <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
-              </svg>
-              Accueil
+      <!-- ── 3. L'action du moment, et le reste ── -->
+      <div class="hdr-actions">
+        <!-- Bulles de présence : qui travaille sur le projet ouvert -->
+        <div id="presence-bar" class="presence-bar" style="display: none;" aria-live="polite"
+          title="Utilisateurs présents sur ce projet"></div>
+
+        <!-- Une seule action principale, et une seule à la fois : publier sur le
+             projet ouvert, ou écrire dans le dépôt qui a été lu à la main. -->
+        <button id="btn-project-push" class="btn btn-primary" type="button"
+          title="Relire les modifications, puis publier sur la branche de travail">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
+          Publier…
+        </button>
+        <button id="btn-push-repo" class="btn btn-primary" type="button" style="display: none;"
+          title="Écrire le fichier généré dans le dépôt lu et le pousser">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
+          Écrire dans le dépôt…
+        </button>
+
+        <div class="hdr-menu">
+          <button id="btn-more" class="hdr-menu-trigger" type="button" aria-haspopup="true" aria-expanded="false"
+            aria-controls="menu-more" title="Autres actions" aria-label="Autres actions">
+            <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle>
+            </svg>
+          </button>
+
+          <div id="menu-more" class="hdr-menu-panel" role="menu" aria-labelledby="btn-more" hidden>
+            <div class="hdr-menu-label">Contenu du formulaire</div>
+            <button id="btn-import" class="hdr-menu-item" type="button" role="menuitem">
+              <span class="hdr-menu-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </span>
+              <span class="hdr-menu-item-name">Importer une configuration…</span>
+              <span class="hdr-menu-item-help">Coller du JSON, YAML ou HCL pour remplir les champs</span>
             </button>
-            <div id="config-selector-container" class="branch-selector-container" style="display: none;">
-              <label for="select-config" class="branch-label">Configuration :</label>
-              <select id="select-config" class="form-control select-sm"
-                style="width: auto; height: 32px; padding: 0 24px 0 12px; font-size: 0.8rem;"></select>
+            <button id="btn-refresh" class="hdr-menu-item" type="button" role="menuitem">
+              <span class="hdr-menu-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline>
+                </svg>
+              </span>
+              <span class="hdr-menu-item-name">Recharger le schéma</span>
+              <span class="hdr-menu-item-help">Relit la structure côté serveur : les champs repartent vides</span>
+            </button>
+
+            <div class="hdr-menu-project">
+              <div class="hdr-menu-sep"></div>
+              <div class="hdr-menu-label">Projet Git</div>
+              <button id="btn-project-settings" class="hdr-menu-item" type="button" role="menuitem">
+                <span class="hdr-menu-item-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"></path>
+                  </svg>
+                </span>
+                <span class="hdr-menu-item-name">Paramètres du projet…</span>
+                <span class="hdr-menu-item-help">Schéma de référence, fichier généré, format (.formatter.yml)</span>
+              </button>
+              <button id="btn-project-resync" class="hdr-menu-item" type="button" role="menuitem">
+                <span class="hdr-menu-item-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="6" y1="3" x2="6" y2="15"></line>
+                    <circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle>
+                    <path d="M18 9a9 9 0 0 1-9 9"></path>
+                  </svg>
+                </span>
+                <span class="hdr-menu-item-name">Changer la branche source…</span>
+                <span class="hdr-menu-item-help">Reconstruit la copie de travail sur une autre branche de la forge</span>
+              </button>
+              <div class="hdr-menu-sep"></div>
+              <button id="btn-project-delete" class="hdr-menu-item is-danger" type="button" role="menuitem">
+                <span class="hdr-menu-item-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m5 0V4a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v2"></path>
+                    <line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>
+                  </svg>
+                </span>
+                <span class="hdr-menu-item-name">Supprimer la copie locale…</span>
+                <span class="hdr-menu-item-help">Efface le clone gardé par le serveur. Rien n'est touché sur la forge.</span>
+              </button>
             </div>
-            <div id="branch-selector-container" class="branch-selector-container" style="display: none;">
-              <label for="select-git-branch" class="branch-label">Branche :</label>
-              <select id="select-git-branch" class="form-control select-sm"
-                style="width: auto; height: 32px; padding: 0 24px 0 12px; font-size: 0.8rem;"></select>
-            </div>
-            <!-- Écriture vers un dépôt non déclaré : n'apparaît qu'une fois un tel dépôt lu -->
-            <button id="btn-push-repo" class="btn btn-secondary btn-sm" style="display: none;"
-              title="Écrire le fichier généré dans le dépôt lu et le pousser">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="12" y1="19" x2="12" y2="5"></line>
-                <polyline points="5 12 12 5 19 12"></polyline>
-              </svg>
-              Pousser vers le dépôt
-            </button>
-            <button id="btn-import" class="btn btn-secondary btn-sm"
-              title="Coller une configuration existante (JSON, YAML ou HCL/tfvars) dans le formulaire">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-              Importer
-            </button>
-            <button id="btn-refresh" class="btn btn-secondary btn-sm" title="Recharger la structure du schéma depuis le serveur (réinitialise le formulaire)">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-              </svg>
-              Recharger
-            </button>
           </div>
         </div>
       </div>
     </header>
 
-    <!-- Barre de contexte du projet Git ouvert -->
-    <div id="project-bar" class="project-bar" style="display: none;">
-      <div class="project-bar-identity">
-        <svg class="project-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-        </svg>
-        <div class="project-bar-text">
-          <a id="project-bar-name" class="project-bar-name" href="#" target="_blank" rel="noopener"></a>
-          <span id="project-bar-meta" class="project-bar-meta"></span>
-        </div>
-      </div>
-      <div id="project-bar-status" class="project-bar-status" style="display: none;"></div>
-      <div class="project-bar-actions">
-        <button id="btn-project-settings" class="btn btn-secondary btn-sm" title="Modifier les paramètres du projet (.formatter.yml)">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-          Paramètres
-        </button>
-        <button id="btn-project-resync" class="btn btn-secondary btn-sm" title="Reconstruire la branche de travail depuis une autre branche de la forge">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline>
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-          </svg>
-          Resynchroniser
-        </button>
-        <button id="btn-project-delete" class="btn btn-secondary btn-sm"
-          title="Supprimer la copie de travail du serveur (rien n'est touché sur la forge)">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m5 0V4a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v2"></path>
-            <line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>
-          </svg>
-          Supprimer la copie
-        </button>
-        <button id="btn-project-diff" class="btn btn-secondary btn-sm" title="Voir ce qui sera poussé">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line>
-            <line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line>
-            <line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line>
-          </svg>
-          Modifications
-        </button>
-        <button id="btn-project-push" class="btn btn-primary btn-push" title="Commiter et pousser sur la branche de travail">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline>
-          </svg>
-          Pousser les changements
-        </button>
-        <button id="btn-project-close" class="btn btn-secondary btn-sm" title="Fermer le projet">✕</button>
-      </div>
-    </div>
+    <!-- Zone de messages unique : état du projet et avertissements de syntaxe
+         s'empilent ici, sous l'en-tête, au lieu de chacun sa bande. -->
+    <div class="notice-region">
+      <div id="project-bar-status" class="notice" style="display: none;"></div>
 
-    <!-- Bannière d'avertissements de syntaxe -->
-    <div id="warnings-banner" class="warnings-banner" style="display: none;">
-      <div class="warnings-banner-header">
-        <span class="warning-icon">⚠️</span>
-        <span class="warning-title">Des erreurs de syntaxe non fatales ont été détectées dans le fichier source :</span>
-        <button id="btn-close-warnings" class="btn-close-warnings" title="Masquer les avertissements">✕</button>
+      <div id="warnings-banner" class="notice notice-warning" style="display: none;">
+        <div class="notice-head">
+          <span class="notice-mark">⚠</span>
+          <span class="notice-title">Erreurs de syntaxe non fatales dans le fichier source</span>
+          <button id="btn-close-warnings" class="notice-close" type="button" title="Masquer">✕</button>
+        </div>
+        <ul id="warnings-list" class="warnings-list">
+          <!-- Rempli par app.js -->
+        </ul>
       </div>
-      <ul id="warnings-list" class="warnings-list">
-        <!-- Rempli par app.js -->
-      </ul>
     </div>
 
     <!-- Sync & Import Modal (hidden by default) -->
     <div id="sync-modal-overlay" class="sync-modal-overlay" style="display: none;"></div>
     <div id="sync-import-container" class="sync-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
       <div class="sync-modal-header">
-        <span class="sync-modal-title" id="sync-modal-title">📦 Synchronisation / Import de Données</span>
+        <span class="sync-modal-title" id="sync-modal-title">Dépôt Git non déclaré</span>
         <button id="btn-close-sync-import-top" class="sync-modal-close" title="Fermer">✕</button>
       </div>
       <div class="sync-modal-body">
@@ -190,87 +255,81 @@
         <div id="content-sync-git" class="sync-import-tab-content">
           <!-- Paramétrage en amont de l'éditeur : rempli depuis l'accueil -->
           <p class="projects-hint" id="sync-home-hint" style="display: none; margin: 0 0 12px;"></p>
-          <div class="git-sync-form" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-            <div class="form-group" style="grid-column: span 2;">
-              <label class="form-label required" for="sync-repo-url">URL du Dépôt Projet</label>
+          <div class="git-sync-form">
+            <div class="form-group span-2">
+              <label class="form-label required" for="sync-repo-url">URL du dépôt</label>
               <input type="text" id="sync-repo-url" class="form-control"
-                placeholder="https://[login]@gitlab.com/username/project.git" required autocomplete="off">
+                placeholder="https://gitlab.com/groupe/projet.git" required autocomplete="off">
             </div>
-            <div class="form-group" style="grid-column: span 2;">
-              <label class="form-label required" for="sync-token">Jeton d'accès (PAT) / Mot de passe</label>
-              <input type="password" id="sync-token" class="form-control" placeholder="glpat-... ou ghp_..." required
+            <div class="form-group span-2">
+              <label class="form-label required" for="sync-token">Jeton d'accès ou mot de passe</label>
+              <input type="password" id="sync-token" class="form-control" placeholder="glpat-… ou ghp_…" required
                 autocomplete="new-password">
+              <p class="field-help">Saisi à chaque fois, jamais conservé côté serveur.</p>
             </div>
             <div class="form-group">
-              <label class="form-label required" for="sync-source-branch">Branche Source</label>
-              <input type="text" id="sync-source-branch" class="form-control" value="main" placeholder="ex: main"
+              <label class="form-label required" for="sync-source-branch">Branche à lire</label>
+              <input type="text" id="sync-source-branch" class="form-control" value="main" placeholder="main"
                 required autocomplete="off">
             </div>
             <div class="form-group">
-              <label class="form-label required" for="sync-target-path">Chemin du fichier destination</label>
+              <label class="form-label required" for="sync-target-path">Fichier à éditer</label>
               <input type="text" id="sync-target-path" class="form-control"
-                placeholder="ex: variables.tf ou env/dev/values.yaml" required autocomplete="off">
+                placeholder="envs/dev/values.yaml" required autocomplete="off">
             </div>
-            <div class="form-group" id="sync-dest-group" style="grid-column: span 2;">
-              <span class="form-label">Branche de Destination</span>
-              <div style="display: flex; gap: 20px; align-items: center; margin-top: 6px;">
-                <label
-                  style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; cursor: pointer; color: var(--text-main);">
-                  <input type="radio" name="sync-dest-option" value="feature" checked
-                    style="accent-color: var(--color-primary); cursor: pointer;">
-                  Branche fixe (<span
-                    style="font-family: var(--font-mono); font-size: 0.75rem;">feature/form-update</span>)
+            <div class="form-group span-2" id="sync-dest-group">
+              <span class="form-label">Où écrire le résultat</span>
+              <div class="radio-row">
+                <label class="radio-choice">
+                  <input type="radio" name="sync-dest-option" value="feature" checked>
+                  Sur une branche à part <code>feature/form-update</code>
                 </label>
-                <label
-                  style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; cursor: pointer; color: var(--text-main);">
-                  <input type="radio" name="sync-dest-option" value="source"
-                    style="accent-color: var(--color-primary); cursor: pointer;">
-                  Branche source directement
+                <label class="radio-choice">
+                  <input type="radio" name="sync-dest-option" value="source">
+                  Directement sur la branche lue
                 </label>
               </div>
             </div>
           </div>
-          <div class="import-actions" style="margin-top: 16px; display: flex; gap: 12px;">
-            <button id="btn-git-pull" class="btn btn-secondary btn-sm" type="button" style="flex: 1; height: 36px;">
+          <div class="modal-actions-row">
+            <button id="btn-git-pull" class="btn btn-secondary" type="button">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;">
+                stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />
               </svg>
-              <span id="sync-pull-label">Pull (Lire le projet)</span>
+              <span id="sync-pull-label">Lire le fichier</span>
             </button>
-            <button id="btn-git-commit" class="btn btn-primary btn-sm" type="button" style="flex: 1; height: 36px;">
+            <button id="btn-git-commit" class="btn btn-primary" type="button">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;">
-                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                <polyline points="17 21 17 13 7 13 7 21" />
-                <polyline points="7 3 7 8 15 8" />
+                stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline>
               </svg>
-              Commit (Écrire & Pousser)
+              Écrire et pousser
             </button>
           </div>
         </div>
-        
+
         <!-- Content 2: Manual Import (hidden by default) -->
         <div id="content-sync-manual" class="sync-import-tab-content" style="display: none;">
-          <div class="import-title" style="margin-bottom: 8px;">Coller une configuration existante (JSON, YAML ou HCL/tfvars)</div>
+          <p class="projects-hint" style="margin: 0 0 10px;">
+            Collez un fichier JSON, YAML ou HCL / tfvars : ses valeurs sont versées dans les champs du schéma courant.
+          </p>
           <textarea id="import-textarea" class="import-textarea"
-            placeholder="Collez ici votre JSON, YAML ou HCL/tfvars..."></textarea>
-          <div class="import-actions" style="margin-top: 10px;">
-            <button id="btn-apply-import" class="btn btn-primary btn-sm" type="button" style="height: 36px;">
+            placeholder="clé: valeur…"></textarea>
+          <div class="modal-actions-row">
+            <button id="btn-apply-import" class="btn btn-primary" type="button">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              Appliquer au formulaire
+              Remplir le formulaire
             </button>
           </div>
         </div>
-        
-        <div id="git-sync-status"
-          style="margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 0.8rem; line-height: 1.4; display: none;">
-        </div>
+
+        <div id="git-sync-status" class="notice" style="display: none;"></div>
       </div>
     </div>
 
@@ -389,7 +448,7 @@
     <div id="git-login-modal" class="sync-modal projects-modal" style="display: none;" role="dialog" aria-modal="true"
       aria-labelledby="git-login-title">
       <div class="sync-modal-header">
-        <span class="sync-modal-title" id="git-login-title">🔐 Connexion à la forge Git</span>
+        <span class="sync-modal-title" id="git-login-title">Connexion à la forge Git</span>
         <button id="btn-close-git-login" class="sync-modal-close" title="Fermer">✕</button>
       </div>
       <div class="sync-modal-body">
@@ -456,7 +515,7 @@
     <div id="project-resync-modal" class="sync-modal projects-modal" style="display: none;" role="dialog"
       aria-modal="true" aria-labelledby="project-resync-title">
       <div class="sync-modal-header">
-        <span class="sync-modal-title" id="project-resync-title">🔄 Resynchroniser le projet</span>
+        <span class="sync-modal-title" id="project-resync-title">Changer la branche source</span>
         <button id="btn-close-project-resync" class="sync-modal-close" title="Fermer">✕</button>
       </div>
       <div class="sync-modal-body">
@@ -473,7 +532,7 @@
         <div id="project-resync-status" class="projects-status" style="display: none;"></div>
 
         <div class="projects-modal-actions">
-          <button id="btn-project-resync-confirm" class="btn btn-primary">Resynchroniser</button>
+          <button id="btn-project-resync-confirm" class="btn btn-primary">Reconstruire sur cette branche</button>
         </div>
       </div>
     </div>
@@ -482,7 +541,7 @@
     <div id="project-delete-modal" class="sync-modal projects-modal" style="display: none;" role="dialog"
       aria-modal="true" aria-labelledby="project-delete-title">
       <div class="sync-modal-header">
-        <span class="sync-modal-title" id="project-delete-title">🗑️ Supprimer la copie locale</span>
+        <span class="sync-modal-title" id="project-delete-title">Supprimer la copie locale</span>
         <button id="btn-close-project-delete" class="sync-modal-close" title="Fermer">✕</button>
       </div>
       <div class="sync-modal-body">
@@ -507,7 +566,7 @@
     <div id="project-setup-modal" class="sync-modal projects-modal" style="display: none;" role="dialog"
       aria-modal="true" aria-labelledby="project-setup-title">
       <div class="sync-modal-header">
-        <span class="sync-modal-title" id="project-setup-title">⚙️ Initialiser le projet</span>
+        <span class="sync-modal-title" id="project-setup-title">Initialiser le projet</span>
         <button id="btn-close-project-setup" class="sync-modal-close" title="Fermer">✕</button>
       </div>
       <div class="sync-modal-body">
@@ -521,23 +580,21 @@
           <input type="text" id="setup-ref" class="form-control" placeholder="main">
         </div>
 
-        <label class="form-label required" for="setup-output" style="margin-top: 10px;">Fichier de configuration à générer</label>
+        <label class="form-label required" for="setup-output" style="margin-top: 10px;">Fichier à générer</label>
         <input type="text" id="setup-output" class="form-control" placeholder="envs/prod/values.yaml">
         <p class="projects-hint">Chemin relatif à la racine du dépôt.</p>
 
-        <label class="form-label" for="setup-format" style="margin-top: 10px;">Format de sortie</label>
+        <label class="form-label" for="setup-format" style="margin-top: 10px;">Format</label>
         <select id="setup-format" class="form-control">
           <option value="">Déduit de l'extension</option>
           <option value="yaml">YAML</option>
           <option value="json">JSON</option>
           <option value="hcl">HCL / tfvars</option>
         </select>
-
-        <label class="setting-checkbox" for="setup-keep-empty"
-          style="display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; cursor: pointer; user-select: none;">
-          <input type="checkbox" id="setup-keep-empty" style="cursor: pointer; accent-color: var(--color-primary);">
-          Garder les valeurs vides dans le fichier généré
-        </label>
+        <p class="projects-hint">
+          Le sort des valeurs vides se règle sur l'aperçu, à côté du fichier généré : c'est ce qui y est coché
+          qui est enregistré ici.
+        </p>
 
         <div id="project-setup-status" class="projects-status" style="display: none;"></div>
 
@@ -573,10 +630,7 @@
       <!-- Left Panel: The dynamic form -->
       <section class="panel panel-form" aria-labelledby="form-heading">
         <div class="panel-header">
-          <h2 id="form-heading">Formulaire de saisie</h2>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <span class="badge">Édition</span>
-          </div>
+          <h2 id="form-heading">Saisie</h2>
         </div>
         <!-- Tab bar container for multi-doc YAML -->
         <div id="tab-bar-container" class="tab-bar-container" style="display: none;"></div>
@@ -596,22 +650,22 @@
       <!-- Right Panel: The live formatted output -->
       <section class="panel panel-output" aria-labelledby="output-heading">
         <div class="panel-header">
-          <h2 id="output-heading">Fichier généré (Live)</h2>
+          <h2 id="output-heading">Aperçu du fichier</h2>
           <div class="output-controls">
-            <!-- Keep Empty Checkbox -->
-            <label class="setting-checkbox"
-              style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text-muted); cursor: pointer; user-select: none; margin-right: 12px;">
-              <input type="checkbox" id="chk-keep-empty" style="cursor: pointer; accent-color: var(--color-primary);">
-              Garder les valeurs vides
-            </label>
             <!-- Format selector -->
             <div class="format-toggle" role="group" aria-label="Format de sortie">
               <button id="format-yaml" class="toggle-btn" data-format="yaml">YAML</button>
               <button id="format-json" class="toggle-btn" data-format="json">JSON</button>
               <button id="format-hcl" class="toggle-btn" data-format="hcl">HCL</button>
             </div>
+            <!-- Seul réglage de sortie : il vit là où l'on en voit l'effet. -->
+            <label class="setting-checkbox" for="chk-keep-empty"
+              title="Écrire aussi les clés dont la valeur est vide">
+              <input type="checkbox" id="chk-keep-empty">
+              Valeurs vides
+            </label>
             <!-- Copy button -->
-            <button id="btn-copy" class="btn btn-primary btn-sm" title="Copier le code">
+            <button id="btn-copy" class="btn btn-secondary btn-sm" title="Copier le fichier généré">
               <svg class="icon icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
@@ -641,7 +695,7 @@
         <!-- ── LEFT: Palette ── -->
         <aside class="graph-palette" id="graph-palette">
           <div class="graph-palette-header">
-            Palette
+            Blocs à ajouter
           </div>
           <!-- Simple fields section (rendered as mini inline form) -->
           <div class="graph-palette-section" id="graph-palette-globals" style="display:none;">
@@ -666,19 +720,25 @@
             <span class="breadcrumb-item active">Racine</span>
           </div>
 
-          <!-- Toolbar hint -->
+          <!-- Deux commandes de vue, nommées. Le mode d'emploi du canvas
+               (clic droit pour déplacer, molette pour zoomer) est rappelé au
+               survol du niveau de zoom, en bas à gauche. -->
           <div class="graph-canvas-toolbar">
-            <span class="canvas-toolbar-hint">
-              <kbd>Clic droit</kbd> + glisser pour déplacer le canvas
-            </span>
-            <div class="canvas-toolbar-sep"></div>
-            <span class="canvas-toolbar-hint">
-              <kbd>Molette</kbd> pour zoomer
-            </span>
-            <div class="canvas-toolbar-sep"></div>
-            <button class="canvas-toolbar-btn" id="graph-btn-fit" title="Recentrer la vue">⊡</button>
-            <button class="canvas-toolbar-btn" id="graph-btn-arrange" title="Réorganiser automatiquement" aria-label="Réorganiser automatiquement">▦</button>
-            <button class="canvas-toolbar-btn" id="graph-btn-reset-zoom" title="Réinitialiser le zoom">1:1</button>
+            <button class="canvas-toolbar-btn" id="graph-btn-fit" type="button"
+              title="Tout afficher : recadre et ajuste le zoom sur l'ensemble des blocs">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"></path>
+              </svg>
+              Tout afficher
+            </button>
+            <button class="canvas-toolbar-btn" id="graph-btn-arrange" type="button"
+              title="Ranger les blocs automatiquement, sans changer les valeurs">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect>
+              </svg>
+              Ranger
+            </button>
           </div>
 
           <button class="graph-validation-summary" id="graph-validation-summary" hidden type="button" aria-expanded="false">
@@ -687,8 +747,10 @@
           </button>
           <div class="graph-validation-details" id="graph-validation-details" hidden></div>
 
-          <!-- Zoom indicator -->
-          <div class="graph-zoom-indicator" id="graph-zoom-indicator">100%</div>
+          <!-- Niveau de zoom : cliquable pour revenir à 100 %, et porte le
+               mode d'emploi du canvas au survol. -->
+          <button class="graph-zoom-indicator" id="graph-zoom-indicator" type="button"
+            title="Revenir à 100 %&#10;Clic droit + glisser : déplacer le canvas&#10;Molette : zoomer">100%</button>
 
           <!-- Infinite canvas surface -->
           <div class="graph-canvas" id="graph-canvas">
@@ -709,13 +771,22 @@
         <!-- ── RIGHT: Mini output ── -->
         <div class="graph-output-panel" id="graph-output-panel">
           <div class="graph-output-header">
-            <h3>Aperçu code</h3>
+            <h3>Aperçu du fichier</h3>
             <div class="graph-output-actions">
-              <div class="format-toggle graph-output-format-toggle" role="group">
+              <div class="format-toggle graph-output-format-toggle" role="group" aria-label="Format de sortie">
                 <button class="toggle-btn" data-format="yaml" id="graph-format-yaml">YAML</button>
                 <button class="toggle-btn" data-format="json" id="graph-format-json">JSON</button>
                 <button class="toggle-btn" data-format="hcl" id="graph-format-hcl">HCL</button>
               </div>
+              <!-- Mode grand : l'aperçu passe en plein écran par-dessus le
+                   canvas, pour relire le fichier généré sans le panneau étroit. -->
+              <button class="graph-output-expand-btn" id="graph-output-expand-btn" type="button"
+                title="Agrandir l'aperçu en plein écran" aria-label="Agrandir l'aperçu en plein écran" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+                  <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+                </svg>
+              </button>
               <button class="graph-output-collapse-btn" id="graph-output-collapse-btn" title="Réduire le panneau">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                   <polyline points="9 18 15 12 9 6"/>
@@ -726,9 +797,15 @@
           <div class="graph-output-body">
             <pre><code id="graph-code-output" class="language-yaml"># Les données s'afficheront ici...</code></pre>
           </div>
-          <!-- Copy button -->
+          <!-- Mêmes commandes de sortie que dans la vue formulaire, au même
+               endroit relatif : une seule des deux vues est à l'écran. -->
           <div class="graph-output-copy-container">
-            <button id="graph-btn-copy" class="btn btn-primary btn-sm" title="Copier le code" aria-label="Copier le code">
+            <label class="setting-checkbox graph-output-setting" for="graph-chk-keep-empty"
+              title="Écrire aussi les clés dont la valeur est vide">
+              <input type="checkbox" id="graph-chk-keep-empty">
+              Valeurs vides
+            </label>
+            <button id="graph-btn-copy" class="btn btn-secondary btn-sm" title="Copier le fichier généré" aria-label="Copier le fichier généré">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -813,18 +890,17 @@
       </form>
     </div>
 
+    <!-- Pied de page réduit à ce qui n'a pas sa place ailleurs : l'état de la
+         dernière opération, et la version servie. La source du schéma est déjà
+         nommée dans l'en-tête. -->
     <footer class="app-footer">
       <div class="footer-content">
-        <div class="config-source-info">
-          Source : <span id="config-path">Chargement...</span>
-        </div>
         <div class="status-indicator">
           <span class="status-dot green"></span>
           <span id="schema-status">Prêt</span>
         </div>
-        <div class="footer-meta">
-          Live Form Formatter <span class="app-version" id="app-version" aria-label="Version de l'application">v…</span>
-        </div>
+        <span id="config-path" class="footer-source" title="Source du schéma"></span>
+        <span class="app-version" id="app-version" aria-label="Version de l'application">v…</span>
       </div>
     </footer>
   </div>
