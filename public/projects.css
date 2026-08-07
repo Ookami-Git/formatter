@@ -17,8 +17,10 @@
   z-index: 103;
 }
 
+/* Aperçu des modifications : deux colonnes de code côte à côte demandent de la
+   largeur, sinon chaque ligne se replie sur trois. */
 .projects-modal-wide {
-  width: min(920px, calc(100vw - 32px));
+  width: min(1140px, calc(100vw - 32px));
 }
 
 .projects-user {
@@ -201,25 +203,6 @@
 
 .projects-consequences li + li {
   margin-top: 4px;
-}
-
-.projects-diff {
-  margin-top: 10px;
-  max-height: 42vh;
-  overflow: auto;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-  background: rgba(0, 0, 0, 0.35);
-  font-family: var(--font-mono);
-  font-size: 0.73rem;
-  line-height: 1.5;
-  white-space: pre;
-  color: var(--text-muted);
-}
-
-.projects-diff:empty {
-  display: none;
 }
 
 .projects-spinner {

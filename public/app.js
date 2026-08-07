@@ -2415,14 +2415,46 @@ function cleanEmptyValues(obj) {
   return obj;
 }
 
+/**
+ * Le mode graphique est-il celui qui tient les valeurs à cet instant ?
+ *
+ * Son moteur est la référence tant qu'il est à l'écran : le formulaire, masqué,
+ * n'est reconstruit qu'au retour en mode formulaire (voir `switchToMode`).
+ */
+function isGraphMode() {
+  return typeof currentMode !== 'undefined' && currentMode === 'graph'
+    && typeof graphEngine !== 'undefined' && !!graphEngine;
+}
+
+/**
+ * Valeurs de la vue active, quelle qu'elle soit.
+ *
+ * À utiliser partout où l'on a besoin de « ce que l'utilisateur a saisi » —
+ * aperçu, publication, enregistrement. Lire directement `extractFormData()`
+ * revient à lire le DOM du formulaire : en mode graphique, il porte encore
+ * l'état d'avant les modifications faites dans le graphe.
+ */
+function activeFormData(ignoreConditions = false) {
+  return isGraphMode()
+    ? graphEngine.toFormData(ignoreConditions)
+    : extractFormData(ignoreConditions);
+}
+
 // Helper to generate the text representation of the current form state
 function generateOutputText() {
   if (!appSchema) return '';
 
-  let formData = extractFormData();
-  const selectsChanged = updateDynamicDropdowns(formData);
-  if (selectsChanged) {
+  let formData;
+  if (isGraphMode()) {
+    formData = graphEngine.toFormData();
+  } else {
     formData = extractFormData();
+    // Les listes dépendantes sont des éléments du formulaire : rien à
+    // rafraîchir quand c'est le graphe qui fournit les valeurs.
+    const selectsChanged = updateDynamicDropdowns(formData);
+    if (selectsChanged) {
+      formData = extractFormData();
+    }
   }
 
   const _activeSchemaForTransform = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
@@ -2504,11 +2536,9 @@ function updateLiveOutput() {
  * complet porte la structure comme les valeurs.
  */
 function collectCurrentValues() {
-  if (typeof currentMode !== 'undefined' && currentMode === 'graph'
-      && typeof graphEngine !== 'undefined' && graphEngine) {
-    return graphEngine.toFormData(true);
-  }
-  return extractFormData(true);
+  // Le brouillon garde tout, y compris ce qu'une condition masque : c'est ce que
+  // l'autre participant devra retrouver si la condition se rouvre chez lui.
+  return activeFormData(true);
 }
 
 // Portée du brouillon : un schéma YAML multi-documents en a un par onglet, pour
@@ -4291,14 +4321,14 @@ async function handleGitCommit() {
     return;
   }
 
-  // Extract content generated from the form
+  // Extract content generated from the active view (form or graph)
   let content = generateOutputText();
 
   // Determine if abstract layer is used
   const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
   let abstractValues = null;
   if (activeSchema && activeSchema.outputTemplate) {
-    abstractValues = extractFormData();
+    abstractValues = activeFormData();
   }
 
   setSyncLoading(commitBtn, true, "Commit en cours...");

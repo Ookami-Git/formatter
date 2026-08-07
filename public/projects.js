@@ -1098,7 +1098,10 @@
       project: state.project.id,
       sourceBranch: state.sourceBranch,
       content: generateOutputText(),
-      values: extractFormData()
+      // `activeFormData` et non `extractFormData` : en mode graphique, le DOM du
+      // formulaire est en retard sur le graphe, et publier son contenu écrirait
+      // dans le dépôt un état que personne n'a sous les yeux.
+      values: activeFormData()
     };
   }
 
@@ -1376,7 +1379,7 @@
     if (!state.project) return;
 
     $('project-push-message').value = state.manifest.git.commitMessage || '';
-    $('project-push-diff').textContent = 'Calcul des modifications…';
+    FormatterDiff.loading($('project-push-diff'), 'Calcul des modifications…');
     $('project-push-summary').textContent = '';
     hideStatus('project-push-status');
     const confirmButton = $('btn-project-push-confirm');
@@ -1393,7 +1396,7 @@
       if (result.diverged) confirmButton.textContent = 'Publier et remplacer la branche';
 
       if (!result.hasChanges) {
-        $('project-push-diff').textContent = '';
+        FormatterDiff.clear($('project-push-diff'));
         $('project-push-summary').innerHTML = '<strong>Aucune modification</strong> : le dépôt est déjà à jour.';
         $('btn-project-push-confirm').disabled = true;
         return;
@@ -1419,9 +1422,16 @@
         : '';
       $('project-push-summary').innerHTML =
         `Destination : <code>${escapeHtml(state.workBranch)}</code>${newFiles}${pending}${diverged}`;
-      $('project-push-diff').textContent = result.patch || result.stat || '(fichiers entièrement nouveaux)';
+      FormatterDiff.render($('project-push-diff'), {
+        patch: result.patch,
+        stat: result.stat,
+        patchIncomplete: result.patchIncomplete,
+        emptyText: result.pendingCommit || result.diverged
+          ? 'Le formulaire ne change rien : cette publication ne porte que ce qui est décrit ci-dessus.'
+          : '(aucun contenu à afficher)'
+      });
     } catch (error) {
-      $('project-push-diff').textContent = '';
+      FormatterDiff.clear($('project-push-diff'));
       handleApiError(error, 'project-push-status');
     }
   }

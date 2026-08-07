@@ -181,9 +181,12 @@ La **flèche de retour**, tout à gauche de l’en-tête, y ramène à tout mome
 ouvert du même geste. Se déconnecter de la forge y ramène également. Une confirmation est demandée
 avant de quitter dès qu’un projet est ouvert ou que des modifications n’ont pas été publiées.
 
-> La liste de reprise est mémorisée dans le navigateur (`localStorage`, clé
-> `formatter.recentProjects`) et ne contient que ce que porte déjà un lien partagé : identifiant de
-> forge, chemin du projet, branche et libellé. Ni jeton, ni mot de passe, ni URL de dépôt.
+The list of proposed schemas comes from `GET /api/configs`, which does not load any: the home screen does not trigger schema repository cloning or remote calls.
+
+The **back arrow**, at the far left of the header, returns there at any time — and closes the open project with the same gesture. Signing out of the forge also returns there. A confirmation is requested before leaving as soon as a project is open or changes have not been published.
+
+> The resume list is stored in the browser (`localStorage`, key
+> `formatter.recentProjects`) and contains only what a shared link already carries: forge identifier, project path, branch, and label. No token, password, or repository URL.
 
 ### Les deux modes d’édition
 
@@ -194,25 +197,23 @@ L’application propose deux vues qui manipulent exactement les mêmes données.
 Le mode **Graphique** est la vue par défaut. Il est particulièrement adapté aux schémas ayant des objets imbriqués, des listes d’objets ou des objets à clés libres.
 
 1. Faites glisser un bloc de la palette vers le canvas — ou double-cliquez dessus — pour ajouter une instance.
-2. Cliquez sur un nœud pour l’éditer dans le panneau latéral ; les champs simples y sont renseignés comme dans le formulaire classique (l'état "Activé" / "Désactivé" des commutateurs booléens s'actualise instantanément en temps réel).
-3. Pour les tableaux et objets dynamiques, dupliquez, renommez ou supprimez les instances depuis le nœud. Une clé est demandée pour chaque objet dynamique.
-4. Deux commandes suffisent au-dessus du canvas : **Tout afficher** recadre la vue sur l’ensemble des
-   blocs, **Ranger** les réorganise automatiquement sans toucher aux valeurs. Le niveau de zoom, en
-   bas à gauche, est cliquable pour revenir à 100 % et rappelle au survol le maniement du canvas
-   (clic droit maintenu pour le déplacer, molette pour zoomer).
+2. Cliquez sur un nœud pour l’éditer dans le panneau latéral ; les champs simples y sont renseignés comme dans le formulaire classique (les champs booléens du mode graphique disposent d'un contrôle segmenté ergonomique [ ✕ Désactivé | ✓ Activé ] clair et réactif).
+3. Pour les tableaux et objets dynamiques, dupliquez, renommez ou supprimez les instances. Un champ `array` proposant des choix est rendu en **cases à cocher directement sur la carte**. La valeur du champ est relue dans son intégralité à chaque clic, à partir des cases affichées : elle n'est jamais reconstituée en ajoutant ou retirant une option à la valeur mémorisée par le nœud.
 
-Un champ `array` proposant des choix est rendu en **cases à cocher directement sur la carte**. La
-valeur du champ est relue dans son intégralité à chaque clic, à partir des cases affichées : elle
-n'est jamais reconstituée en ajoutant ou retirant une option à la valeur mémorisée par le nœud. Cette
-valeur n'est en effet pas toujours un tableau au moment du clic — une case émet `input` puis
-`change`, et la première passe y déposait la valeur de la seule case touchée. La seconde n'y voyait
-plus un tableau et repartait d'une liste vide : **cocher une troisième option effaçait les deux
-premières, et en décocher une vidait la sélection**, dans l'aperçu comme dans le brouillon partagé.
+Les éléments des tableaux simples (`array`) édités directement sur les cartes du mode graphique conservent leurs écouteurs d'événements par délégation sur l'élément racine du nœud (`node.el`). Lors du rafraîchissement d'un nœud après l'ajout ou la suppression d'un élément, les écouteurs délégués ne sont pas réenregistrés en double, ce qui évite toute duplication exponentielle des items lors des clics sur le bouton de création d'élément.
 
 Les liens entre nœuds représentent leur hiérarchie. Les breadcrumbs permettent d’entrer dans un objet puis de remonter à la racine. Les contraintes du schéma (`required`, bornes de collections, validations) sont signalées directement sur les nœuds et dans le résumé de validation.
 
 Le panneau **Aperçu du fichier** à droite est mis à jour en direct. Il peut être réduit, basculé entre
 YAML, JSON et HCL/tfvars, copié dans le presse-papier, et porte la case **Valeurs vides**.
+
+> **Le graphe fait autorité tant qu'il est à l'écran.** Le formulaire n'est reconstruit qu'au retour en
+> mode **Formulaire** : pendant que vous travaillez dans le graphe, son DOM porte encore l'état
+> d'avant. Tout ce qui a besoin des valeurs saisies — aperçu, diff de publication, contenu poussé,
+> brouillon partagé — passe donc par `activeFormData()` / `generateOutputText()`, qui lisent le moteur
+> graphique dans ce mode. Lire `extractFormData()` directement y renverrait un état périmé : c'est ce
+> qui faisait qu'une publication depuis le mode graphique montrait un diff sans les dernières
+> modifications — et aurait écrit ce même contenu périmé dans le dépôt.
 
 Le bouton **Agrandir l'aperçu en plein écran**, à gauche de **Réduire le panneau**, bascule l'aperçu
 en **mode grand** : le panneau recouvre alors toute la vue graphique, dans une police plus grande et
@@ -656,8 +657,8 @@ récursive (sous-groupes puis projets), une racine `project` ajoute directement 
 5. Éditer normalement. L'en-tête affiche `source → formatter` et le fichier généré.
    **Paramètres du projet…**, dans le menu **« … »**, rouvre à tout moment les réglages du projet,
    même déjà configuré (voir plus bas).
-6. **Publier…** affiche le diff exact qui sera poussé, puis commite, pousse sur la branche de travail
-   et propose le lien de création de merge request.
+6. **Publier…** affiche le diff exact qui sera poussé — avant / après côte à côte, voir plus bas —
+   puis commite, pousse sur la branche de travail et propose le lien de création de merge request.
    **Changer la branche source…** reconstruit la copie sur une autre branche de la forge,
    **Supprimer la copie locale…** l'efface purement et simplement (voir plus bas).
 
@@ -675,6 +676,46 @@ récursive (sous-groupes puis projets), une racine `project` ajoute directement 
 > préparé est abandonné.
 7. L'adresse de la page décrit **l'endroit exact où vous êtes** : la recopier suffit à envoyer à
    quelqu'un le projet, le mode de saisie, l'onglet et l'objet ouvert.
+
+### Aperçu des modifications avant publication
+
+**Publier…** ouvre l'aperçu de ce qui partira sur la forge, rendu comme un diff de forge plutôt qu'en
+texte brut (`public/diff-view.js` et `public/diff-view.css`) :
+
+- **Côte à côte** : l'ancienne version à gauche, la nouvelle à droite, chacune avec ses **numéros de
+  ligne d'origine**. Les suppressions sont en rouge, les ajouts en vert, et une ligne sans vis-à-vis
+  fait face à une case hachurée.
+- **Surlignage dans la ligne** : sur une ligne réécrite, seule la portion réellement changée est
+  surlignée (`replicas: 2` → `replicas: 5` ne met en avant que la valeur).
+- **Passages inchangés résumés** : entre deux zones modifiées, un repère annonce le nombre de lignes
+  identiques sautées au lieu de laisser un trou muet.
+- **En-tête par fichier** : chemin, mention *nouveau fichier* / *supprimé* / *renommé*, et le compte
+  `+ajouts / −suppressions`.
+- **Bascule Côte à côte / Unifié / Brut** en haut à droite. *Unifié* convient aux fenêtres étroites,
+  *Brut* montre le patch exactement tel que `git diff` l'a rendu, précédé de son `--stat` — c'est la
+  vue à ouvrir quand l'aperçu semble ne pas dire la même chose que le fichier généré. Le choix est
+  mémorisé dans le navigateur (`localStorage`, clé `formatter.diffMode`) ; par défaut, la vue unifiée
+  est proposée en dessous de 820 px de large.
+- **Avertissement d'aperçu incomplet** : le nombre de lignes affichées est comparé à ce que git annonce
+  lui-même dans son `--stat`. Au moindre écart — ou si git n'a pas pu rendre la totalité du patch — un
+  bandeau le signale et renvoie vers la vue *Brut*, plutôt que de laisser un aperçu amputé passer pour
+  l'inventaire complet. La publication, elle, écrit toujours le fichier entier : c'est l'aperçu qui est
+  en défaut, jamais le contenu poussé.
+
+Une **première publication** n'a que des fichiers neufs, que `git diff` ignore : le serveur les
+déclare dans l'index sans les ajouter (`git add --intent-to-add`) le temps de calculer l'aperçu, de
+sorte que leur contenu complet apparaisse en lignes ajoutées. L'index est remis en état aussitôt
+après, et rien n'est commité.
+
+Le `.formatter.yml` préparé par l'assistant d'initialisation ou par la fenêtre des paramètres est
+déjà commité dans la copie de travail : il n'apparaît donc pas dans le diff, mais le résumé au-dessus
+rappelle qu'il partira avec cette publication.
+
+**Contre quoi la comparaison est faite :** la copie de travail du serveur est resynchronisée sur la
+branche de travail publiée à chaque requête, puis les fichiers candidats y sont écrits et `git diff`
+est calculé. L'aperçu compare donc bien votre saisie à **ce qui est publié sur la forge**, jamais à un
+état intermédiaire. Ce que le diff montre est exactement ce que la publication écrira — les deux
+partent du même contenu, produit par la vue active (formulaire **ou** graphe).
 
 ### Modifier les paramètres d'un projet
 

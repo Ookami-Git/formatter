@@ -15,6 +15,7 @@ Ce projet est un générateur de formulaire dynamique Single Page Application (S
   - `./public/index.html` : Structure HTML de l'application (SPA).
   - `./public/style.css` : Styles CSS vanille. Interface moderne, lisible, épurée et responsive (inspirée du design de Chrome/Edge/Discord/Spotify).
   - `./public/app.js` : Logique principale du client (rendu dynamique du formulaire, validation des champs, gestion des onglets multi-documents, requêtes pour `optionsUrl`, gestion des conditions de visibilité).
+  - `./public/diff-view.js` + `./public/diff-view.css` : Rendu de l'aperçu de publication. Transforme le patch unifié renvoyé par `/api/git/diff` en vue côte à côte (avant à gauche, après à droite, portions réécrites surlignées dans la ligne), avec bascule vers la vue unifiée.
   - `./public/lib/transform-engine.js` : Moteur d'évaluation récursif pour la couche d'abstraction (`outputTemplate`). Gère les interpolations de variables `${expression}`, les conditions `$if`, et les boucles `$repeat`.
 - **Déploiement et CI/CD :**
   - `./Dockerfile` : Configuration de l'image Docker multi-stage basée sur Node.js 22-alpine (étape `deps` qui installe les dépendances avec pnpm, puis étape `runner` sans gestionnaire de paquets).
@@ -39,6 +40,7 @@ Ce projet est un générateur de formulaire dynamique Single Page Application (S
    - Si une installation échoue sur `strictDepBuilds` (dépendance réclamant un script `preinstall`/`postinstall`), c'est un **signal d'alarme de compromission** : lire le script avant tout, ne jamais l'ajouter à `allowBuilds` pour débloquer la CI.
    - Toute nouvelle dépendance doit être justifiée : `pnpm audit --prod` doit rester vert.
 5. **Qualité et Rétrocompatibilité :**
+   - **Source des valeurs saisies :** n'appelez jamais `extractFormData()` pour produire quelque chose qui sort de l'application (contenu généré, diff, publication Git, brouillon partagé). Cette fonction lit le DOM du formulaire, qui n'est reconstruit qu'au retour depuis le mode graphique : en mode graphique, elle renvoie l'état d'avant les modifications. Passez par `activeFormData()` (ou `generateOutputText()`, qui s'appuie dessus), qui interroge `graphEngine` quand c'est lui qui tient les valeurs.
    - Préservez le support des formats existants (JSON, YAML, Terraform HCL).
    - Veillez à ce que le moteur de transformation (`transform-engine.js`) conserve les types de données natifs (nombres, booléens) lors de l'évaluation des expressions.
 

@@ -2439,9 +2439,9 @@ class GraphEngine {
     const x = node.el.style.left;
     const y = node.el.style.top;
     node.el.innerHTML = this.buildNodeHTML(node);
-    // The DOM element is retained while its contents are replaced. Its
-    // listeners therefore need to be bound again for the new inline fields.
-    delete node.el.dataset.inlineFieldsBound;
+    // The DOM element (node.el) is retained while its contents are replaced.
+    // Listeners bound on node.el use event delegation and remain intact;
+    // rewireNodeEvents handles re-attaching listeners for newly created child elements.
     this.rewireNodeEvents(node);
     this.updateAllConnections();
   }
@@ -2633,6 +2633,27 @@ class GraphEngine {
 
       if (!targetNode) return;
 
+      const boolBtn = e.target.closest('.graph-boolean-btn');
+      if (boolBtn) {
+        e.stopPropagation();
+        const fname = boolBtn.dataset.fieldName;
+        if (!fname) return;
+        const val = boolBtn.dataset.value === 'true';
+        targetNode.values[fname] = val;
+        const segmented = boolBtn.closest('.graph-boolean-segmented');
+        if (segmented) {
+          segmented.querySelectorAll('.graph-boolean-btn').forEach(btn => {
+            const isTrueBtn = btn.dataset.value === 'true';
+            const isActive = val === isTrueBtn;
+            btn.classList.toggle('active', isActive);
+            btn.classList.toggle('is-true', isActive && isTrueBtn);
+            btn.classList.toggle('is-false', isActive && !isTrueBtn);
+          });
+        }
+        this.triggerOutputUpdate();
+        return;
+      }
+
       const addBtn = e.target.closest('.graph-node-array-item-add');
       if (addBtn && addBtn.dataset.fieldName) {
         const fname = addBtn.dataset.fieldName;
@@ -2793,6 +2814,27 @@ class GraphEngine {
     });
 
     el.addEventListener('click', (event) => {
+      const boolBtn = event.target.closest('.graph-boolean-btn');
+      if (boolBtn) {
+        event.stopPropagation();
+        const fname = boolBtn.dataset.fieldName;
+        if (!fname) return;
+        const val = boolBtn.dataset.value === 'true';
+        node.values[fname] = val;
+        const segmented = boolBtn.closest('.graph-boolean-segmented');
+        if (segmented) {
+          segmented.querySelectorAll('.graph-boolean-btn').forEach(btn => {
+            const isTrueBtn = btn.dataset.value === 'true';
+            const isActive = val === isTrueBtn;
+            btn.classList.toggle('active', isActive);
+            btn.classList.toggle('is-true', isActive && isTrueBtn);
+            btn.classList.toggle('is-false', isActive && !isTrueBtn);
+          });
+        }
+        this.triggerOutputUpdate();
+        return;
+      }
+
       const addBtn = event.target.closest('.graph-node-array-item-add');
       const removeBtn = event.target.closest('.graph-node-array-item-remove');
       if (!addBtn && !removeBtn) return;
@@ -2842,15 +2884,16 @@ class GraphEngine {
 
       const val = values[f.name];
       if (f.type === 'boolean') {
-        const checked = val ? 'checked' : '';
+        const isTrue = Boolean(val);
         return `<div class="graph-node-field${hiddenClass}" data-field-name="${f.name}">
           <div class="graph-node-field-label">${getGraphFieldLabelHtml(f)}</div>
-          <div class="switch-mini" style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;">
-            <span class="switch-mini-label" style="font-size:0.75rem;color:var(--text-muted);">${val ? 'Activé' : 'Désactivé'}</span>
-            <label class="switch" style="width:36px;height:20px;">
-              <input type="checkbox" data-field-name="${f.name}" data-field-type="boolean" data-rt-field="${escapeHtml(rtField)}" ${checked}>
-              <span class="slider"></span>
-            </label>
+          <div class="graph-boolean-segmented" data-field-name="${f.name}" data-rt-field="${escapeHtml(rtField)}">
+            <button type="button" class="graph-boolean-btn ${!isTrue ? 'active is-false' : ''}" data-field-name="${f.name}" data-value="false">
+              <i class="fa-solid fa-xmark"></i> Désactivé
+            </button>
+            <button type="button" class="graph-boolean-btn ${isTrue ? 'active is-true' : ''}" data-field-name="${f.name}" data-value="true">
+              <i class="fa-solid fa-check"></i> Activé
+            </button>
           </div>
         </div>`;
       }

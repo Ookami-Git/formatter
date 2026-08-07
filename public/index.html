@@ -17,6 +17,8 @@
   <link rel="stylesheet" href="/graph-styles.css">
   <!-- Couche de gestion de projets Git -->
   <link rel="stylesheet" href="/projects.css">
+  <!-- Aperçu des modifications avant publication -->
+  <link rel="stylesheet" href="/diff-view.css">
   <!-- Écran d'accueil : point de départ de l'application -->
   <link rel="stylesheet" href="/home.css">
 
@@ -613,7 +615,7 @@
       </div>
       <div class="sync-modal-body">
         <div id="project-push-summary" class="projects-hint"></div>
-        <pre id="project-push-diff" class="projects-diff"></pre>
+        <div id="project-push-diff" class="dv-view"></div>
 
         <label class="form-label" for="project-push-message" style="margin-top: 10px;">Message de commit</label>
         <input type="text" id="project-push-message" class="form-control">
@@ -925,6 +927,8 @@
   <script src="/graph-engine.js"></script>
   <!-- Collaboration temps réel (présence et verrous de champ) -->
   <script src="/realtime-client.js"></script>
+  <!-- Rendu du diff de l'aperçu de publication (avant la couche projets) -->
+  <script src="/diff-view.js"></script>
   <!-- Gestion de projets Git -->
   <script src="/projects.js"></script>
 </body>

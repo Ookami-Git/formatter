@@ -1,0 +1,344 @@
+/* ==========================================================================
+   Vue de diff (aperçu avant publication) — rendue par diff-view.js
+   Avant à gauche, après à droite, portions modifiées surlignées dans la ligne.
+   ========================================================================== */
+
+.dv-view {
+  margin-top: 10px;
+  max-height: 48vh;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  line-height: 1.55;
+}
+
+.dv-view:empty {
+  display: none;
+}
+
+/* ── Barre de résumé et bascule de présentation ── */
+.dv-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 2px 10px;
+  /* Opaque, et accordée au fond de la modale : la barre reste lisible quand les
+     lignes défilent dessous. */
+  background: #0d121e;
+}
+
+.dv-summary {
+  color: var(--text-muted);
+  font-size: 0.73rem;
+}
+
+.dv-modes {
+  display: inline-flex;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.dv-mode {
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.dv-mode:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+}
+
+.dv-mode.is-active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+/* ── En-tête de fichier ── */
+.dv-file {
+  margin-bottom: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.dv-file:last-child {
+  margin-bottom: 0;
+}
+
+.dv-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.dv-file-path {
+  color: var(--text-main);
+  font-size: 0.74rem;
+  word-break: break-all;
+}
+
+.dv-rename {
+  color: var(--text-muted);
+}
+
+.dv-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  letter-spacing: 0.02em;
+}
+
+.dv-badge-added {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.dv-badge-deleted {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.dv-badge-renamed {
+  background: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+}
+
+.dv-counts {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.dv-count-add,
+.dv-count-del {
+  font-size: 0.72rem;
+}
+
+.dv-count-add {
+  color: #6ee7b7;
+}
+
+.dv-count-del {
+  color: #fca5a5;
+}
+
+/* ── Grille des lignes ── */
+.dv-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  tab-size: 2;
+}
+
+.dv-col-num {
+  width: 46px;
+}
+
+.dv-table thead th {
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.dv-table thead th:nth-child(2) {
+  border-left: 1px solid var(--border-color);
+}
+
+.dv-num {
+  width: 46px;
+  padding: 0 6px;
+  border-right: 1px solid var(--border-color);
+  color: rgba(156, 163, 175, 0.55);
+  font-size: 0.68rem;
+  text-align: right;
+  vertical-align: top;
+  user-select: none;
+}
+
+.dv-code {
+  padding: 0 8px 0 0;
+  color: var(--text-muted);
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dv-table-split .dv-code + .dv-num {
+  border-left: 1px solid var(--border-color);
+}
+
+.dv-mark {
+  display: inline-block;
+  width: 14px;
+  text-align: center;
+  color: rgba(156, 163, 175, 0.5);
+  user-select: none;
+}
+
+/* ── Couleurs : suppressions à gauche, ajouts à droite ── */
+.dv-code.dv-del,
+.dv-code.dv-add {
+  color: var(--text-main);
+}
+
+.dv-code.dv-del {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.dv-code.dv-add {
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.dv-num.dv-del {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+.dv-num.dv-add {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+
+.dv-code.dv-del .dv-mark {
+  color: #f87171;
+}
+
+.dv-code.dv-add .dv-mark {
+  color: #34d399;
+}
+
+/* Portion réellement réécrite dans la ligne */
+.dv-word {
+  border-radius: 3px;
+  padding: 0 1px;
+  background: transparent;
+  color: inherit;
+}
+
+.dv-code.dv-del .dv-word {
+  background: rgba(239, 68, 68, 0.32);
+  color: #fee2e2;
+}
+
+.dv-code.dv-add .dv-word {
+  background: rgba(16, 185, 129, 0.32);
+  color: #d1fae5;
+}
+
+/* Moitié sans vis-à-vis : ligne ajoutée face au vide, ou l'inverse */
+.dv-void {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.03),
+    rgba(255, 255, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+}
+
+/* Passages inchangés que git n'a pas envoyés */
+.dv-gap td {
+  padding: 3px 10px;
+  border-top: 1px dashed var(--border-color);
+  border-bottom: 1px dashed var(--border-color);
+  background: rgba(99, 102, 241, 0.06);
+  color: rgba(156, 163, 175, 0.75);
+  font-size: 0.66rem;
+  text-align: center;
+}
+
+.dv-gap-ctx {
+  color: rgba(156, 163, 175, 0.5);
+}
+
+/* ── Avertissement : ce qui est affiché ne recense pas tout ── */
+.dv-notice {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fcd34d;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* ── Vue brute : le patch tel que git l'a rendu ── */
+.dv-raw {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-muted);
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.dv-raw-stat {
+  color: var(--text-main);
+}
+
+/* ── États et replis ── */
+.dv-message,
+.dv-binary {
+  padding: 12px 14px;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+}
+
+.dv-message {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.dv-fallback {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-muted);
+  white-space: pre;
+  overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+  .dv-col-num,
+  .dv-num {
+    width: 34px;
+  }
+
+  .dv-view {
+    font-size: 0.7rem;
+  }
+}
