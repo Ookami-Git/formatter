@@ -72,5 +72,44 @@
     return attributes;
   }
 
-  global.FieldConstraints = { hasBound, getBound, isEmpty, getIssues, clampNumber, inputAttributes };
+  /*
+   * <input type="number"> accepte nativement la notation scientifique de la spec HTML
+   * ("1e2", "1E+2", "2.5e-3") : les schémas attendent des valeurs décimales, on filtre
+   * donc la saisie et on normalise l'affichage pour tous les champs numériques.
+   */
+  const EXPONENT_CHARS = /[eE+]/;
+
+  function toPlainNumberString(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    return number.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+  }
+
+  function isNumberInput(target) {
+    return target instanceof HTMLInputElement && target.type === 'number';
+  }
+
+  function guardNumericInputs(doc) {
+    // Délégation au document : couvre le formulaire (app.js) et les nœuds du graphe (graph-engine.js).
+    doc.addEventListener('beforeinput', (event) => {
+      if (!isNumberInput(event.target)) return;
+      if (!event.inputType || !event.inputType.startsWith('insert')) return;
+      const inserted = event.data ?? (event.dataTransfer ? event.dataTransfer.getData('text') : '');
+      if (EXPONENT_CHARS.test(inserted)) event.preventDefault();
+    }, true);
+
+    // Filet de sécurité : une valeur exponentielle injectée (défaut de schéma, valeur restaurée)
+    // est réécrite en décimal avant que les listeners de clamp/sortie ne la lisent.
+    doc.addEventListener('change', (event) => {
+      if (!isNumberInput(event.target)) return;
+      const raw = event.target.value;
+      if (!raw || !EXPONENT_CHARS.test(raw)) return;
+      const plain = toPlainNumberString(raw);
+      if (plain !== raw) event.target.value = plain;
+    }, true);
+  }
+
+  guardNumericInputs(global.document);
+
+  global.FieldConstraints = { hasBound, getBound, isEmpty, getIssues, clampNumber, inputAttributes, toPlainNumberString };
 })(window);

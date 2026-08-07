@@ -1240,7 +1240,7 @@ variable "internal_token" {
 | Type | Rendu | Notes |
 |---|---|---|
 | `string` | Champ texte | Supporte la validation par expression régulière (`validation.regex`). |
-| `integer` / `number` | Champ numérique | Step=1 pour integer, step=any pour number. |
+| `integer` / `number` | Champ numérique | Step=1 pour integer, step=any pour number. La notation scientifique (`1e2`, `1E+2`) est refusée à la saisie : seules les valeurs décimales sont acceptées. |
 | `boolean` | Toggle switch | Rendu sous forme de bouton à bascule. |
 | `select` | Liste déroulante | Requiert `options` (ou extrait des blocs de validation Terraform). |
 | `object` | Carte imbriquée | Permet des sous-champs récursifs via la propriété `fields`. |
@@ -1463,7 +1463,7 @@ Il est possible de contraindre les valeurs saisies, la longueur du texte ou le n
 | Type de champ | Rôle de `min` | Rôle de `max` | Comportement UI / Validation |
 | :--- | :--- | :--- | :--- |
 | `string` | Longueur minimale du texte | Longueur maximale du texte | Une erreur s'affiche si le texte est trop court. L'attribut HTML `maxlength` empêche physiquement de saisir un texte dépassant `max`. |
-| `integer` / `number` | Valeur numérique minimale | Valeur numérique maximale | La valeur saisie est automatiquement limitée (clamped) dans l'intervalle défini lors de la saisie ou de la perte de focus. |
+| `integer` / `number` | Valeur numérique minimale | Valeur numérique maximale | La valeur saisie est automatiquement limitée (clamped) dans l'intervalle défini lors de la saisie ou de la perte de focus. Les caractères d'exposant (`e`, `E`, `+`) sont bloqués à la frappe et au collage, et toute valeur exponentielle injectée est réécrite en décimal (`1e2` → `100`). |
 | `array` (liste) | Nombre minimum d'éléments | Nombre maximum d'éléments | Une erreur s'affiche si le nombre d'éléments est inférieur à `min`. Le bouton "Ajouter un élément" est désactivé et les duplications sont bloquées une fois la limite `max` atteinte. |
 | `array` (checklist) | Nombre minimum d'options cochées | Nombre maximum d'options cochées | Une erreur s'affiche si trop peu de cases sont cochées. Les cases non cochées sont désactivées pour empêcher de dépasser `max`. |
 | `object` (clé dynamique) | Nombre minimum d'entrées | Nombre maximum d'entrées | Une erreur s'affiche si le nombre d'entrées est inférieur à `min`. Le bouton "Ajouter une entrée" est désactivé une fois la limite `max` atteinte. |
