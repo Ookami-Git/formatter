@@ -194,6 +194,14 @@ Le mode **Graphique** est la vue par défaut. Il est particulièrement adapté a
 3. Pour les tableaux et objets dynamiques, dupliquez, renommez ou supprimez les instances depuis le nœud. Une clé est demandée pour chaque objet dynamique.
 4. Utilisez les boutons du canvas pour recentrer, réinitialiser le zoom ou réorganiser automatiquement les nœuds. Le déplacement du canvas se fait avec un clic droit maintenu et la molette permet de zoomer.
 
+Un champ `array` proposant des choix est rendu en **cases à cocher directement sur la carte**. La
+valeur du champ est relue dans son intégralité à chaque clic, à partir des cases affichées : elle
+n'est jamais reconstituée en ajoutant ou retirant une option à la valeur mémorisée par le nœud. Cette
+valeur n'est en effet pas toujours un tableau au moment du clic — une case émet `input` puis
+`change`, et la première passe y déposait la valeur de la seule case touchée. La seconde n'y voyait
+plus un tableau et repartait d'une liste vide : **cocher une troisième option effaçait les deux
+premières, et en décocher une vidait la sélection**, dans l'aperçu comme dans le brouillon partagé.
+
 Les liens entre nœuds représentent leur hiérarchie. Les breadcrumbs permettent d’entrer dans un objet puis de remonter à la racine. Les contraintes du schéma (`required`, bornes de collections, validations) sont signalées directement sur les nœuds et dans le résumé de validation.
 
 Le panneau **Aperçu code** à droite est mis à jour en direct. Il peut être réduit, basculé entre YAML, JSON et HCL/tfvars, puis copié dans le presse-papier.
@@ -244,7 +252,7 @@ session d’onglet : recharger la page le perd, et le passage par l’accueil es
 | **Importer** | Colle une configuration existante (JSON, YAML, HCL/tfvars) dans le formulaire courant. |
 | Sélecteur **Configuration** | Change de schéma lorsque le mode multi-configurations est activé. |
 | Sélecteur **Branche** | Charge une autre branche quand la configuration utilise Git. |
-| **Recharger** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. |
+| **Recharger** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. Avec un projet Git ouvert, le formulaire des autres participants est reconstruit lui aussi (cf. [Recharger le schéma](#recharger-le-schéma)). |
 | Footer | Affiche la source courante, l’état de chargement et la version de l’image exécutée. |
 
 ---
@@ -659,6 +667,17 @@ cibleront désormais cette branche.
   branche de travail exclue). Aucune branche locale au serveur n'est offerte : deux utilisateurs
   travailleraient sinon sur des bases différentes.
 - **Rien n'est envoyé pendant la resynchronisation.** Elle ne touche que la copie de travail serveur.
+- **Les autres participants sont prévenus et rechargés sur place** : la copie de travail est commune,
+  et leur formulaire serait sinon resté assis sur une base qui n'existe plus — il fallait recharger la
+  page pour voir le résultat. L'annonce passe par le flux SSE, chaque formulaire rouvre le projet
+  depuis le serveur, et le message nomme l'auteur et la nouvelle branche source. Le brouillon partagé
+  du salon est abandonné avec l'ancienne base : les modifications non publiées sont perdues, ce que le
+  message dit explicitement. La fenêtre de résultat de l'auteur indique combien de participants ont
+  été prévenus.
+- **Une resynchronisation non publiée fait autorité sur la copie de travail** jusqu'à la publication :
+  le `.formatter.yml` de la forge décrit encore l'ancienne base, mais c'est la branche reconstruite ici
+  que suivent l'ouverture, l'aperçu des modifications et la publication. Sans cela, la requête suivante
+  replaçait la copie sur la version publiée et annulait silencieusement la resynchronisation.
 - Si la branche de travail est **déjà publiée**, elle n'est plus un ancêtre de la copie reconstruite :
   la publication suivante la **remplace** (force-push). La fenêtre de resynchronisation l'annonce, la
   barre de projet affiche « (à remplacer) », l'aperçu des modifications le répète et le bouton devient
@@ -762,7 +781,14 @@ Quand plusieurs personnes ouvrent le même projet :
 - le champ qu'une personne est en train d'éditer devient **verrouillé et en lecture seule** pour les
   autres, avec un badge indiquant qui l'occupe ;
 - à la sortie du champ, la nouvelle valeur est **diffusée immédiatement** aux autres formulaires ;
+- les **cases à cocher font exception** : elles ne sont jamais verrouillées et diffusent leur valeur
+  **au clic** (cf. [Cases à cocher](#cases-à-cocher-et-listes-à-cocher)) ;
 - une publication est signalée à tous les participants ;
+- une **resynchronisation recharge le formulaire de tout le monde** depuis la nouvelle branche source,
+  avec son auteur et cette branche en clair (cf. [Resynchroniser depuis une autre
+  branche](#resynchroniser-depuis-une-autre-branche)) ;
+- **Recharger le schéma reconstruit le formulaire de tout le monde** sur la nouvelle structure, avec
+  son auteur en clair (cf. [Recharger le schéma](#recharger-le-schéma)) ;
 - la **suppression de la copie locale** ferme le projet chez tout le monde, avec son auteur en clair.
 
 Le transport est du Server-Sent Events natif — aucune bibliothèque tierce n'est ajoutée.
@@ -782,6 +808,81 @@ sur les cartes du mode graphique et dans le tiroir d'édition d'un nœud. Un cha
 graphique apparaît donc verrouillé pour quelqu'un qui édite le même projet en mode formulaire, et
 inversement. Les valeurs diffusées sont appliquées dans les deux vues.
 
+#### Recharger le schéma
+
+Le bouton **Recharger** de l'en-tête remet le schéma à jour depuis son dépôt et **réinitialise le
+formulaire** aux valeurs par défaut. Avec un projet Git ouvert, cette action n'est **pas
+personnelle** :
+
+- le clone du dépôt de schémas est **commun au serveur**, et `.formatter.yml` impose le même schéma à
+  tous les participants : le rafraîchir sert donc tout le salon ;
+- les autres participants **reconstruisent leur formulaire sur l'annonce**, avec l'auteur du
+  rechargement en clair. Auparavant, seul un rafraîchissement de leur page (F5) leur donnait la
+  nouvelle structure ;
+- la réinitialisation vaut donc **pour tout le monde** — la confirmation demandée avant de recharger
+  l'annonce, en nommant le nombre d'autres participants concernés. Seul dans le salon, le message
+  reste celui d'avant : il n'y a pas d'autre formulaire à réinitialiser ;
+- un schéma devenu **illisible** n'est annoncé à personne : l'erreur reste sur l'écran de celui qui a
+  cliqué, et les formulaires des autres restent debout.
+
+Hors projet Git (page blanche, dépôt non déclaré), le bouton ne concerne que l'onglet où il est
+cliqué : il n'y a pas de salon.
+
+#### Cases à cocher et listes à cocher
+
+Une case à cocher ne suit pas le protocole de verrou, et c'est délibéré : le clic est **atomique**, il
+n'ouvre aucune saisie à protéger, et sa valeur est complète à l'instant où il se produit.
+
+- **aucun verrou n'est posé** sur une case. Le navigateur n'annonce pas toujours la sortie du champ —
+  les cartes du mode graphique reconstruisent leurs contrôles, et le contrôle qui avait le focus
+  disparaît sans blur : le verrou restait alors posé jusqu'à `FORMATTER_LOCK_TTL_MS`, et les autres
+  voyaient la case grisée au nom de quelqu'un qui n'y était plus ;
+- la valeur part **sur le clic** (`POST /api/rt/value`), sans attendre une sortie de champ qui
+  n'arrivera peut-être jamais ;
+- une **liste à cocher est un seul champ** : la clé diffusée est le chemin du tableau
+  (`node.tags`) et la valeur est le **tableau des options cochées**, converti selon `itemType`. Les
+  options ne sont pas des champs : c'est le conteneur qui porte le chemin, dans les deux modes de
+  saisie ;
+- cocher une case **ne reconstruit rien chez les autres**. Toutes les options d'une liste à cocher
+  sont déjà à l'écran : la sélection est une valeur, pas une structure, et seul l'état des cases
+  change. Un tableau rendu au contraire comme une **liste d'éléments saisis** (une ligne par valeur)
+  reste une structure — y ajouter une entrée crée un contrôle, qu'il faut bien construire chez les
+  autres ;
+- la **barre de recherche** d'une liste à cocher est un filtre d'affichage : elle ne verrouille rien
+  et ne diffuse rien ;
+- une liste à cocher dont les **options ne sont pas encore chargées** (`optionsUrl`) se lit comme une
+  sélection vide : la publication du brouillon attend qu'elles soient là plutôt que d'effacer le
+  choix des autres ;
+- les options d'une liste alimentée par **`optionsFrom`** sont recalculées à chaque génération live,
+  donc à chaque clic sur une case. Elles ne sont **reconstruites que si elles ont réellement
+  changé** : les remplacer systématiquement détachait du document la case qu'on venait de cocher,
+  au beau milieu de la propagation de son propre événement. Le temps réel, notifié en dernier, ne
+  retrouvait alors ni son chemin de champ ni son conteneur de sélection — le clic ne partait pas au
+  salon, et comme une sélection n'est pas une structure, le brouillon partagé ne le rattrapait pas
+  non plus ;
+- pour la même raison, la diffusion d'une valeur est écoutée **en phase de capture**, avant les
+  écouteurs de la case elle-même, et une sélection reçue est **posée d'un bloc** puis notifiée une
+  seule fois : la notifier case par case relançait la génération live entre deux cases, et la suite
+  de la sélection était cochée sur des contrôles déjà remplacés (une seule case appliquée sur deux,
+  sélection vidée par un simple décochage) ;
+- retirer ou réorganiser un **élément de tableau** réindexe le chemin de données partout où il est
+  porté — l'attribut `name` des contrôles comme celui du conteneur d'une liste à cocher, et le
+  `data-field-path` du groupe de champ dont sortent les clés de verrou ;
+- la valeur diffusée est **toujours le tableau complet** de la sélection. Si le contrôle cliqué a été
+  remplacé entre-temps, le conteneur est retrouvé par la clé du champ plutôt que de se rabattre sur
+  l'état d'une case isolée — un booléen aurait pris la place du tableau dans le brouillon de tout le
+  monde, jusqu'au fichier généré ;
+- côté salon, la valeur d'un champ **crée sa clé** si le brouillon ne la portait pas encore (la
+  feuille terminale seulement, et sous un objet déjà présent). Elle était auparavant refusée en
+  silence : la sélection restait à l'écran de celui qui avait cliqué sans jamais atteindre le
+  brouillon partagé ;
+- enfin, un document reçu **réaligne les sélections** même lorsque sa structure est identique. C'est
+  le filet de rattrapage : une sélection qui a divergé (valeur perdue en route, onglet rouvert,
+  fusion refusée) ne se corrigeait jamais autrement, puisque cocher une case ne change pas la
+  structure. Le tableau reçu remplace la sélection locale **en entier**, jamais case par case. Un
+  champ en cours de saisie, ou dont on vient de diffuser la valeur (moins de 4 s), est laissé de
+  côté : l'auteur du document ne l'avait pas encore reçue.
+
 #### Brouillon partagé (structure)
 
 Un verrou porte sur un champ : il ne sait pas dire « un élément a été ajouté ». Le **document de
@@ -792,7 +893,7 @@ valeurs complet** est donc lui aussi partagé, versionné par le salon :
   deux modes indifféremment (une entrée ajoutée en mode formulaire apparaît comme un nœud chez qui
   travaille en mode graphique) ;
 - un document qui ne change que des **valeurs** ne reconstruit rien chez les autres : les valeurs
-  passent déjà champ par champ, à la sortie du champ ;
+  passent déjà champ par champ, à la sortie du champ (ou au clic pour une case à cocher) ;
 - ce que vous êtes en train de saisir n'est jamais écrasé : les champs que vous détenez sont
   réappliqués après reconstruction, curseur compris, et le nœud ouvert comme le fil d'Ariane du mode
   graphique sont rétablis par leur chemin ;
@@ -801,7 +902,13 @@ valeurs complet** est donc lui aussi partagé, versionné par le salon :
   recharger sa page ne perd pas un travail non publié ;
 - **Supprimer la copie** le jette aussi, verrous compris : le laisser en place rendrait le travail
   supprimé au prochain arrivant. Les participants reçoivent alors l'annonce qui ferme le projet
-  chez eux.
+  chez eux ;
+- une **resynchronisation** le jette de la même façon, mémoire et disque : il décrivait la base que la
+  reconstruction vient de remplacer. Le salon, lui, survit — la copie de travail est toujours là, et
+  les participants rechargent leur formulaire au lieu de voir le projet se fermer ;
+- un **rechargement du schéma** le jette pour la même raison : il décrivait des champs que la nouvelle
+  structure a pu renommer ou supprimer. Le formulaire reconstruit par l'auteur du rechargement devient
+  le brouillon du salon, et tout le monde repart de lui.
 
 #### Le brouillon est un accumulateur, pas un instantané
 
@@ -905,15 +1012,17 @@ Le module `lib/git-secrets.js` centralise le nettoyage et est appliqué à tous 
 | `GET` | `/api/git/branches` | Branches d'un projet |
 | `GET` | `/api/git/project-state` | Projet déjà en cours ? sur quelle base ? (sans clonage) |
 | `POST` | `/api/git/open` | Ouvre le workspace (lecture seule) et renvoie manifeste + valeurs |
-| `POST` | `/api/git/resync` | Reconstruit la branche de travail sur une autre branche source |
+| `POST` | `/api/git/resync` | Reconstruit la branche de travail sur une autre branche source, et le fait savoir aux participants |
 | `POST` | `/api/git/workspace/delete` | Supprime les copies de travail serveur du projet ; la forge n'est pas touchée |
 | `POST` | `/api/git/setup` | Prépare `.formatter.yml` : commit **local**, aucun push |
 | `POST` | `/api/git/settings` | Modifie `.formatter.yml` d'un projet initialisé : commit **local**, aucun push |
 | `POST` | `/api/git/diff` | Aperçu des modifications, sans commit |
 | `POST` | `/api/git/push` | Commit + push sur la branche de travail (la crée si besoin) |
-| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, brouillon partagé, publications, suppression de la copie |
+| `GET` | `/api/rt/events` | Flux SSE : présence, verrous, brouillon partagé, publications, resynchronisation, rechargement du schéma, suppression de la copie |
 | `POST` | `/api/rt/lock` · `/api/rt/unlock` | Verrouillage et libération d'un champ |
+| `POST` | `/api/rt/value` | Diffusion de la valeur d'un champ hors protocole de verrou (cases à cocher) |
 | `POST` | `/api/rt/document` | Publication du brouillon partagé (document complet, structure incluse) |
+| `POST` | `/api/rt/schema-reload` | Annonce le rechargement du schéma : les autres participants reconstruisent leur formulaire (cf. [Recharger le schéma](#recharger-le-schéma)) |
 
 > **Limite connue :** pour un schéma multi-documents (onglets YAML), la publication porte sur
 > l'onglet actif, comme la synchronisation Git historique.

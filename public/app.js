@@ -122,18 +122,39 @@ document.addEventListener('DOMContentLoaded', () => {
   initHomeUI();
 
   // Set up event listeners
-  elBtnRefresh.addEventListener('click', () => {
-    if (confirm("Attention : Recharger le schéma va réinitialiser le formulaire et vous perdrez vos modifications actuelles. Voulez-vous continuer ?")) {
-      branchesLoaded = false; // Reset branches cache on manual refresh
-      urlOptionsCache.clear(); // Clear url options cache on manual refresh
+  elBtnRefresh.addEventListener('click', async () => {
+    const projectOpen = !!(window.FormatterProjects && FormatterProjects.isOpen());
+    // Le dépôt du schéma est cloné une fois côté serveur et le projet impose le
+    // même à tout le monde : recharger sert le salon entier, et le formulaire
+    // repart des valeurs par défaut chez chacun. Celui qui clique doit le savoir
+    // avant, il n'agit pas que pour lui.
+    const shared = projectOpen
+      && !!(window.FormatterRealtime && FormatterRealtime.isConnected());
+    // Seul dans le salon, l'avertissement ne parle que de soi : il n'y a pas
+    // d'autre formulaire à réinitialiser.
+    const others = shared ? FormatterRealtime.otherParticipants() : 0;
 
-      // Un projet ouvert impose son schéma : le rechargement doit le respecter,
-      // alors que l'adresse ne désigne plus de schéma.
-      const override = (window.FormatterProjects && FormatterProjects.isOpen())
-        ? FormatterProjects.schemaOverride()
-        : null;
-      loadConfig(true, override);
-    }
+    const warning = others > 0
+      ? "Attention : Recharger le schéma va réinitialiser le formulaire — le vôtre et celui des "
+        + `${others} autre(s) participant(s) — et les modifications non publiées seront perdues. `
+        + "Voulez-vous continuer ?"
+      : "Attention : Recharger le schéma va réinitialiser le formulaire et vous perdrez vos modifications actuelles. Voulez-vous continuer ?";
+    if (!confirm(warning)) return;
+
+    branchesLoaded = false; // Reset branches cache on manual refresh
+    urlOptionsCache.clear(); // Clear url options cache on manual refresh
+
+    // Un projet ouvert impose son schéma : le rechargement doit le respecter,
+    // alors que l'adresse ne désigne plus de schéma.
+    const override = projectOpen ? FormatterProjects.schemaOverride() : null;
+    const reloaded = await loadConfig(true, override);
+
+    // Les autres participants travaillent encore sur l'ancienne structure : sans
+    // cette annonce, ils n'avaient que le rafraîchissement de leur page pour s'en
+    // apercevoir. Un schéma devenu illisible n'est en revanche annoncé à
+    // personne : il n'y a rien à reconstruire chez eux, et leur formulaire est
+    // encore debout.
+    if (shared && reloaded) FormatterRealtime.announceSchemaReload();
   });
   elBtnCopy.addEventListener('click', copyToClipboard);
   elChkKeepEmpty.addEventListener('change', updateLiveOutput);
@@ -549,6 +570,9 @@ function routeConfigId() {
  * @param {{configId?: string, branch?: string}|null} override Forces a schema
  *        and a ref instead of reading them from the route and localStorage.
  *        Used when a Git project imposes its own schema via .formatter.yml.
+ * @returns {Promise<boolean>} Vrai quand le formulaire a bien été reconstruit.
+ *        Un schéma illisible s'affiche sur l'écran d'erreur : rien de ce qui
+ *        suit un rechargement (annonce au salon, par exemple) n'a alors de sens.
  */
 async function loadConfig(forceRefresh = false, override = null) {
   setLoadingState(true);
@@ -664,10 +688,12 @@ async function loadConfig(forceRefresh = false, override = null) {
     // La barre d'adresse décrit en permanence la position courante : elle est
     // partageable telle quelle, sans passer par le bouton dédié.
     if (window.AppRouter) AppRouter.syncView();
+    return true;
   } catch (error) {
     console.error('Error loading schema:', error);
     setStatus('Erreur de chargement', 'orange');
     updateUIForError(error);
+    return false;
   } finally {
     setLoadingState(false);
   }
@@ -1415,6 +1441,10 @@ function createFieldElement(field, parentPath = '', cachedVal = undefined) {
         checklistContainer.className = 'checklist-container';
         checklistContainer.dataset.fieldBind = 'checklist';
         checklistContainer.setAttribute('name', fieldPath);
+        // La collaboration temps réel lit et écrit ce champ par son conteneur :
+        // les cases ne sont que les options d'une seule valeur de type tableau,
+        // qu'elle doit convertir comme le fait extractFieldValue.
+        checklistContainer.dataset.fieldItemType = field.itemType || 'string';
 
         const searchWrapper = document.createElement('div');
         searchWrapper.style.display = 'flex';
@@ -1425,6 +1455,9 @@ function createFieldElement(field, parentPath = '', cachedVal = undefined) {
         searchInput.type = 'text';
         searchInput.className = 'form-control checklist-search';
         searchInput.placeholder = 'Rechercher...';
+        // Filtre d'affichage, pas une donnée du document : le temps réel ne doit
+        // ni verrouiller ce champ pour les autres, ni diffuser ce qu'on y tape.
+        searchInput.dataset.rtIgnore = 'true';
         searchInput.style.flex = '1';
         searchInput.style.marginBottom = '0';
         searchWrapper.appendChild(searchInput);
@@ -1454,6 +1487,9 @@ function createFieldElement(field, parentPath = '', cachedVal = undefined) {
             const checkedBoxes = itemsWrapper.querySelectorAll('input[type="checkbox"]:checked');
             const currentVal = Array.from(checkedBoxes).map(cb => cb.value);
             itemsWrapper.innerHTML = '<div class="loading-text" style="color: var(--color-text-muted); font-size: 14px;">Chargement des options...</div>';
+            // Le temps du rechargement, la sélection n'est plus lisible : le
+            // brouillon partagé attend plutôt que de la publier vide.
+            checklistContainer.dataset.optionsPending = '1';
             loadOptionsFromUrl(field.optionsUrl, checklistContainer, currentVal, true);
           });
           searchWrapper.appendChild(refreshBtn);
@@ -1529,6 +1565,10 @@ function createFieldElement(field, parentPath = '', cachedVal = undefined) {
 
         if (field.optionsUrl) {
           itemsWrapper.innerHTML = '<div class="loading-text" style="color: var(--color-text-muted); font-size: 14px;">Chargement des options...</div>';
+          // Tant que les options ne sont pas là, ce champ se lit comme une
+          // sélection vide : le brouillon partagé attend (cf. hasPendingChoices
+          // dans realtime-client.js) plutôt que d'effacer le choix des autres.
+          checklistContainer.dataset.optionsPending = '1';
           loadOptionsFromUrl(field.optionsUrl, checklistContainer, finalVal);
         } else if (field.optionsFrom) {
           checklistContainer.dataset.optionsFrom = field.optionsFrom;
@@ -3032,15 +3072,53 @@ function populateSelectChoices(selectElement, choices, selectValue) {
   updateLiveOutput();
 }
 
+// Empreinte des options rendues dans une liste à cocher : valeur et libellé de
+// chaque case, dans l'ordre.
+function checklistChoicesSignature(choices) {
+  return JSON.stringify((choices || []).map(choice => (
+    choice !== null && typeof choice === 'object'
+      ? [String(choice.value), String(choice.label || choice.value)]
+      : [String(choice), String(choice)]
+  )));
+}
+
 function populateChecklistChoices(checklistContainer, choices, selectedValues) {
   const itemsWrapper = checklistContainer.querySelector('.checklist-items-wrapper');
   if (!itemsWrapper) return;
 
-  itemsWrapper.innerHTML = '';
+  // Les options sont résolues, même si la liste revient vide : la publication du
+  // brouillon partagé n'a plus de raison d'attendre.
+  delete checklistContainer.dataset.optionsPending;
 
-  const valuesArray = Array.isArray(selectedValues) 
-    ? selectedValues.map(String) 
+  const valuesArray = Array.isArray(selectedValues)
+    ? selectedValues.map(String)
     : [String(selectedValues)].filter(Boolean);
+
+  // Les options d'une liste alimentée par `optionsFrom` sont recalculées à
+  // chaque génération live, donc à chaque clic sur une case. Reconstruire le
+  // DOM détachait la case qu'on venait de cocher **pendant** la propagation de
+  // son propre événement `change` : le temps réel, notifié en dernier, ne
+  // trouvait plus ni son champ ni sa valeur, et l'écriture d'une sélection
+  // reçue ne posait que sa première case. À options identiques, seul l'état
+  // des cases est réajusté.
+  const signature = checklistChoicesSignature(choices);
+  const boxes = itemsWrapper.querySelectorAll('input[type="checkbox"]');
+  // Le nombre de cases est vérifié en plus de l'empreinte : le conteneur porte
+  // parfois un message à la place des options (chargement en cours, erreur), et
+  // il faut alors reconstruire même si les choix n'ont pas bougé.
+  if (boxes.length > 0 && choices && boxes.length === choices.length
+      && itemsWrapper.dataset.renderedChoices === signature) {
+    boxes.forEach(box => {
+      box.checked = valuesArray.includes(String(box.value));
+    });
+    if (typeof checklistContainer.checkConstraints === 'function') {
+      checklistContainer.checkConstraints();
+    }
+    return;
+  }
+  itemsWrapper.dataset.renderedChoices = signature;
+
+  itemsWrapper.innerHTML = '';
 
   if (!choices || choices.length === 0) {
     itemsWrapper.innerHTML = '<div style="color: var(--color-text-muted); font-size: 14px;">Aucune option disponible</div>';
@@ -3112,6 +3190,9 @@ function showSelectError(selectOrContainer, errorMessage) {
     selectOrContainer.appendChild(errorOption);
     selectOrContainer.disabled = true;
   } else {
+    // Le chargement a échoué : ne pas laisser la publication du brouillon
+    // partagé suspendue en attendant des options qui n'arriveront pas.
+    delete selectOrContainer.dataset.optionsPending;
     const itemsWrapper = selectOrContainer.querySelector('.checklist-items-wrapper');
     if (itemsWrapper) {
       itemsWrapper.innerHTML = `<div style="color: var(--color-danger); font-size: 14px;">Erreur : ${errorMessage}</div>`;
@@ -3288,19 +3369,25 @@ function updateAllItemTitles() {
 }
 
 function updateArrayItemNames(itemsList, fieldPath) {
+  const escapedPath = fieldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`^(${escapedPath})\\[\\d+\\]`);
+
   const itemCards = Array.from(itemsList.querySelectorAll(':scope > .array-item-card'));
   itemCards.forEach((itemCard, index) => {
-    // Find all inputs, selects, textareas in this itemCard
-    const inputs = itemCard.querySelectorAll('input, select, textarea');
-    inputs.forEach(input => {
-      const currentName = input.name;
-      if (currentName && currentName.startsWith(fieldPath)) {
-        // Replace the index part after fieldPath
-        const escapedPath = fieldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const regex = new RegExp(`^(${escapedPath})\\[\\d+\\]`);
-        input.name = currentName.replace(regex, `$1[${index}]`);
-      }
-    });
+    const reindex = (element, attribute) => {
+      const current = element.getAttribute(attribute);
+      if (!current || !current.startsWith(fieldPath)) return;
+      element.setAttribute(attribute, current.replace(regex, `$1[${index}]`));
+    };
+
+    // Le chemin de données ne vit pas que sur les contrôles : le conteneur d'une
+    // liste à cocher le porte aussi (c'est lui qui est le champ, ses cases n'en
+    // sont que les options), et le groupe de champ le porte en `data-field-path`
+    // — d'où sortent les clés de verrou du temps réel. Laisser ces deux-là sur
+    // l'ancien index après un retrait ou une réorganisation d'éléments faisait
+    // écrire la valeur cochée au mauvais endroit du brouillon partagé.
+    itemCard.querySelectorAll('[name]').forEach(element => reindex(element, 'name'));
+    itemCard.querySelectorAll('[data-field-path]').forEach(element => reindex(element, 'data-field-path'));
   });
 }
 

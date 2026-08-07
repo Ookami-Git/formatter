@@ -271,6 +271,34 @@ function populateGraphArrayChoices(container, currentValues) {
   });
 }
 
+/**
+ * Valeur d'un champ « tableau » rendu en cases à cocher : l'intégralité des
+ * cases cochées de son conteneur, converties selon `itemType`.
+ *
+ * C'est le DOM qui fait foi, et non un ajout/retrait appliqué à la valeur
+ * mémorisée par le nœud. Cette dernière n'est pas toujours un tableau au moment
+ * du clic — un même clic émet `input` puis `change`, et la passe `input` y avait
+ * déposé la valeur de la seule case touchée : la passe `change` repartait alors
+ * d'une liste vide et n'y remettait que cette case. Cocher une troisième option
+ * effaçait les deux premières, et en décocher une vidait la sélection.
+ *
+ * Renvoie null si la case n'appartient à aucun conteneur de sélection.
+ */
+function readGraphArraySelection(checkbox) {
+  const container = checkbox.closest('[data-field-bind="checklist"]');
+  if (!container) return null;
+
+  const itemType = container.dataset.fieldItemType || 'string';
+  return Array.from(container.querySelectorAll('input[type="checkbox"]'))
+    .filter(box => box.checked)
+    .map(box => {
+      if (itemType === 'integer') return parseInt(box.value, 10);
+      if (itemType === 'number') return parseFloat(box.value);
+      if (itemType === 'boolean') return box.value === 'true';
+      return box.value;
+    });
+}
+
 function refreshGraphDynamicArrayChoices(rootEl) {
   if (!rootEl) return;
   const dynamicContainers = rootEl.querySelectorAll('.graph-node-field-checkboxes[data-options-url]');
@@ -2559,14 +2587,10 @@ class GraphEngine {
               labelEl.textContent = e.target.checked ? 'Activé' : 'Désactivé';
             }
           } else if (ftype === 'array' && e.target.type === 'checkbox') {
-            const current = Array.isArray(targetNode.values[fname]) ? [...targetNode.values[fname]] : [];
-            if (e.target.checked) {
-              if (!current.includes(e.target.value)) current.push(e.target.value);
-            } else {
-              const idx = current.indexOf(e.target.value);
-              if (idx !== -1) current.splice(idx, 1);
-            }
-            targetNode.values[fname] = current;
+            // La sélection entière remplace l'ancienne valeur : voir
+            // readGraphArraySelection.
+            const selection = readGraphArraySelection(e.target);
+            if (selection) targetNode.values[fname] = selection;
           } else if (ftype === 'array' && e.target.tagName === 'SELECT' && e.target.multiple) {
             targetNode.values[fname] = Array.from(e.target.selectedOptions).map(opt => opt.value);
           } else {
@@ -2690,7 +2714,13 @@ class GraphEngine {
       const fname = target.dataset.fieldName;
       const ftype = target.dataset.fieldType;
       if (!fname || ftype === 'array-item') return;
-      if (target.type === 'checkbox' && ftype !== 'array') return;
+      // Toutes les cases à cocher sont traitées par « change », booléens comme
+      // sélections : un clic émet `input` puis `change`, et laisser passer une
+      // case de tableau ici déposait la valeur de cette seule case (une chaîne)
+      // à la place du tableau du champ. La passe `change` qui suivait n'y voyait
+      // plus un tableau et repartait de zéro — la sélection était réduite à la
+      // dernière case touchée.
+      if (target.type === 'checkbox') return;
 
       if (ftype === 'integer') node.values[fname] = parseInt(target.value, 10) || 0;
       else if (ftype === 'number') node.values[fname] = parseFloat(target.value) || 0;
@@ -2714,10 +2744,10 @@ class GraphEngine {
         }
       }
       else if (ftype === 'array' && target.type === 'checkbox') {
-        const current = Array.isArray(node.values[fname]) ? [...node.values[fname]] : [];
-        if (target.checked && !current.includes(target.value)) current.push(target.value);
-        if (!target.checked) node.values[fname] = current.filter(value => value !== target.value);
-        else node.values[fname] = current;
+        // La sélection entière remplace l'ancienne valeur : voir
+        // readGraphArraySelection.
+        const selection = readGraphArraySelection(target);
+        if (selection) node.values[fname] = selection;
       } else updateValue(target);
       this.triggerOutputUpdate();
     });
@@ -2813,8 +2843,13 @@ class GraphEngine {
             const l = typeof o === 'object' ? (o.label || o.value) : o;
             const checked = selectedValues.includes(String(v)) ? 'checked' : '';
             const disabled = !checked && maxSelections !== null && selectedValues.length >= maxSelections ? 'disabled' : '';
+            // La clé temps réel est portée par le conteneur, pas par chaque case :
+            // les options ne sont pas des champs, ce sont les valeurs d'un seul
+            // tableau. Une clé par case (`chemin[valeur]`) ne désignait rien dans
+            // le document, ne correspondait pas au mode formulaire, et laissait
+            // donc les deux vues se désynchroniser.
             return `<label class="graph-node-checkbox-item">
-              <input type="checkbox" data-field-name="${f.name}" data-field-type="array" data-max-items="${maxSelections ?? ''}" data-rt-field="${escapeHtml(`${rtField}[${v}]`)}" value="${escapeHtml(v)}" ${checked} ${disabled}>
+              <input type="checkbox" data-field-name="${f.name}" data-field-type="array" data-max-items="${maxSelections ?? ''}" value="${escapeHtml(v)}" ${checked} ${disabled}>
               <span>${escapeHtml(l)}</span>
             </label>`;
           }).join('');
@@ -2823,7 +2858,7 @@ class GraphEngine {
             : optionsHTML;
           return `<div class="graph-node-field${hiddenClass}" data-field-name="${f.name}">
             <div class="graph-node-field-label">${getGraphFieldLabelHtml(f)}</div>
-            <div class="graph-node-field-checkboxes" data-field-name="${f.name}" ${f.optionsUrl ? `data-options-url='${escapeHtml(JSON.stringify(f.optionsUrl))}'` : ''}>${emptyState}</div>
+            <div class="graph-node-field-checkboxes" data-field-name="${f.name}" data-field-bind="checklist" data-field-item-type="${itemType}" data-rt-field="${escapeHtml(rtField)}" ${f.optionsUrl ? `data-options-url='${escapeHtml(JSON.stringify(f.optionsUrl))}'` : ''}>${emptyState}</div>
             ${getFieldConstraintErrorHtml(f, val)}
           </div>`;
         }

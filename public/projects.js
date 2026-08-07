@@ -935,6 +935,16 @@
         );
       },
 
+      // Quelqu'un a resynchronisé le projet : ce formulaire est assis sur une base
+      // qui n'existe plus côté serveur. Il est rechargé sur place, à la place du
+      // rafraîchissement de page qu'il fallait faire pour voir le résultat.
+      onResynced: data => reloadAfterResync(data),
+
+      // Quelqu'un a rechargé le schéma depuis son dépôt : la structure du
+      // formulaire a pu changer pour tout le monde, et jusqu'ici seul son auteur
+      // la voyait.
+      onSchemaReloaded: data => reloadAfterSchemaReload(data),
+
       // Quelqu'un a supprimé la copie de travail du serveur : il n'y a plus rien
       // derrière ce formulaire. Continuer à saisir n'aurait aucun effet, et
       // publier repartirait d'un clone tout neuf : le projet se ferme.
@@ -1123,6 +1133,101 @@
     }
   }
 
+  /**
+   * Un autre participant vient de resynchroniser le projet.
+   *
+   * Le contenu derrière ce formulaire a changé et le brouillon partagé du salon a
+   * été abandonné avec l'ancienne base : le projet est rouvert depuis le serveur,
+   * ce qui recharge schéma, valeurs et barre de projet dans les deux modes de
+   * saisie. La saisie en cours n'est pas conservée — elle décrivait la branche que
+   * la resynchronisation a remplacée, et la garder produirait un fichier que
+   * personne n'a demandé.
+   */
+  async function reloadAfterResync(data) {
+    if (!state.project) return;
+
+    const author = data.name || data.username;
+    const from = data.sourceBranch
+      ? ` depuis <code>${escapeHtml(data.sourceBranch)}</code>`
+      : '';
+    const who = author ? escapeHtml(author) : 'Un participant';
+
+    // Un aperçu de publication ou une fenêtre de paramètres restée ouverte porte
+    // encore sur l'ancienne base.
+    closeAllLayers();
+
+    try {
+      await openProjectAt({
+        providerId: state.providerId,
+        projectPath: state.project.id,
+        branch: data.sourceBranch || undefined
+      });
+    } catch (error) {
+      setProjectStatus(
+        `${who} a resynchronisé le projet${from} — rechargement impossible `
+        + `(${escapeHtml(error.message)}). Rechargez la page pour reprendre.`,
+        'danger',
+        true
+      );
+      return;
+    }
+
+    setProjectStatus(
+      `${who} a resynchronisé le projet${from} : le formulaire a été rechargé depuis cette branche, `
+      + `les modifications non publiées ont été abandonnées.`,
+      'warning',
+      true
+    );
+  }
+
+  /**
+   * Un autre participant vient de recharger le schéma depuis son dépôt.
+   *
+   * Le clone du dépôt de schémas est commun au serveur : le rafraîchissement a
+   * déjà eu lieu, il n'y a rien à re-télécharger ici — seulement à reconstruire
+   * le formulaire sur la structure que le serveur porte désormais. Le projet
+   * n'est pas rouvert : sa copie de travail n'a pas bougé, seul le schéma
+   * qu'elle utilise a changé.
+   *
+   * La saisie en cours n'est pas conservée, exactement comme chez l'auteur du
+   * rechargement : le bouton **Recharger** réinitialise le formulaire, et le
+   * salon a jeté son brouillon avec l'ancienne structure.
+   */
+  async function reloadAfterSchemaReload(data) {
+    if (!state.project || !state.manifest) return;
+
+    const author = data.name || data.username;
+    const who = author ? escapeHtml(author) : 'Un participant';
+
+    // Un aperçu de publication ou une fenêtre de paramètres restée ouverte
+    // décrit encore l'ancienne structure.
+    closeAllLayers();
+
+    const reloaded = await loadConfig(false, {
+      configId: state.manifest.config.id,
+      branch: state.manifest.config.ref || ''
+    });
+
+    // Le schéma est illisible ici : l'écran d'erreur de loadConfig dit déjà quoi,
+    // il ne reste qu'à dire d'où cela vient.
+    if (!reloaded) {
+      setProjectStatus(
+        `${who} a rechargé le schéma, mais celui-ci n'a pas pu être relu ici. `
+        + `Rechargez la page pour reprendre.`,
+        'danger',
+        true
+      );
+      return;
+    }
+
+    setProjectStatus(
+      `${who} a rechargé le schéma : le formulaire a été reconstruit sur la nouvelle structure, `
+      + `les modifications non publiées ont été abandonnées.`,
+      'warning',
+      true
+    );
+  }
+
   async function confirmResync() {
     const button = $('btn-project-resync-confirm');
     const sourceBranch = $('project-resync-branch').value;
@@ -1134,7 +1239,14 @@
     try {
       const result = await api('/api/git/resync', {
         method: 'POST',
-        body: { provider: state.providerId, project: state.project.id, sourceBranch }
+        body: {
+          provider: state.providerId,
+          project: state.project.id,
+          sourceBranch,
+          // Le serveur avertit les autres participants : cet onglet se retire de
+          // l'annonce, il a déjà le nouvel état dans cette réponse.
+          clientId: window.FormatterRealtime ? FormatterRealtime.clientId() : null
+        }
       });
 
       toggleModal('project-resync-modal', false);
@@ -1145,9 +1257,13 @@
       }
 
       await applyOpenedProject(result);
+      const others = result.notified > 0
+        ? ` ${result.notified} autre(s) participant(s) ont été prévenus : leur formulaire a été rechargé.`
+        : '';
       setProjectStatus(
         `Projet resynchronisé depuis ${sourceBranch}.`
-        + (result.diverged ? ` Publier remplacera la branche ${result.workBranch} sur la forge.` : ''),
+        + (result.diverged ? ` Publier remplacera la branche ${result.workBranch} sur la forge.` : '')
+        + others,
         result.diverged ? 'warning' : 'success'
       );
     } catch (error) {
