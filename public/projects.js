@@ -579,6 +579,119 @@
 
   let setupMode = 'create';
 
+  /**
+   * Sorties déclarées par le schéma choisi dans la fenêtre.
+   *
+   * `null` : pas encore lues (ou schéma illisible) — la fenêtre demande alors le
+   * fichier à l'utilisateur, comme avant. Un tableau vide a le même effet : le
+   * schéma ne déclare rien. Sinon, ce sont ces fichiers qui seront écrits, et il
+   * n'y a plus rien à demander.
+   */
+  let setupOutputs = null;
+
+  // Les sorties déclarées par un schéma chargé, tous documents confondus, avec
+  // leur chemin résolu sur les valeurs par défaut : c'est ce que le projet
+  // écrira au départ, avant toute saisie.
+  function declaredOutputsOf(result) {
+    const documents = result.isMultiDoc
+      ? (result.data || [])
+      : [{ tabName: '', schema: result.data }];
+
+    const outputs = [];
+    documents.forEach((doc, docIndex) => {
+      const schema = doc.schema || {};
+      if (!declaresOutputs(schema)) return;
+
+      const defaults = typeof getDefaultValues === 'function' ? getDefaultValues(schema.fields) : {};
+      resolveOutputs(schema, defaults).forEach(resolved => {
+        outputs.push({
+          ...resolved,
+          // Même clé que celle envoyée à la publication (`buildOutputs`) : deux
+          // documents peuvent nommer leurs sorties de la même façon, et le relevé
+          // de `.formatter.yml` doit désigner la même chose des deux côtés.
+          id: result.isMultiDoc ? `tab${docIndex}.${resolved.id}` : resolved.id,
+          docName: doc.tabName || ''
+        });
+      });
+    });
+    return outputs;
+  }
+
+  async function loadSetupOutputs() {
+    const configId = $('setup-config').value;
+    if (!configId) {
+      setupOutputs = null;
+      return renderSetupOutputs();
+    }
+
+    setupOutputs = null;
+    renderSetupOutputs('loading');
+
+    const params = new URLSearchParams({ config: configId });
+    const ref = $('setup-ref-group').style.display === 'none' ? '' : $('setup-ref').value.trim();
+    if (ref) params.set('branch', ref);
+
+    try {
+      setupOutputs = declaredOutputsOf(await api(`/api/config?${params.toString()}`));
+    } catch (error) {
+      // Schéma illisible d'ici : la fenêtre retombe sur la saisie manuelle, et
+      // l'ouverture du projet dira ce qui ne va pas.
+      setupOutputs = null;
+    }
+    renderSetupOutputs();
+  }
+
+  /**
+   * Le fichier généré : imposé par le schéma, ou demandé.
+   *
+   * Un schéma qui déclare ses sorties ne laisse rien à choisir — les chemins
+   * peuvent même dépendre des valeurs saisies. La fenêtre les montre alors en
+   * lecture seule, et le champ de saisie disparaît.
+   */
+  function renderSetupOutputs(state) {
+    const manual = $('setup-output-group');
+    const declared = $('setup-outputs-declared');
+    if (!manual || !declared) return;
+
+    if (state === 'loading') {
+      manual.style.display = 'none';
+      declared.style.display = 'block';
+      declared.innerHTML = '<p class="projects-hint">Lecture des fichiers déclarés par le schéma…</p>';
+      return;
+    }
+
+    if (!setupOutputs || setupOutputs.length === 0) {
+      manual.style.display = '';
+      declared.style.display = 'none';
+      declared.innerHTML = '';
+      return;
+    }
+
+    manual.style.display = 'none';
+    declared.style.display = 'block';
+
+    const rows = setupOutputs.map(output => {
+      const label = output.docName ? `${escapeHtml(output.docName)} · ${escapeHtml(output.name)}` : escapeHtml(output.name);
+      const note = output.pathError
+        ? `<span class="projects-file-note">chemin incomplet : ${escapeHtml(output.pathError)}</span>`
+        : (output.included ? '' : '<span class="projects-file-note">générée sous condition</span>');
+      return `
+        <li>
+          <code>${escapeHtml(output.path || '—')}</code>
+          <span class="projects-file-meta">${label} · ${escapeHtml(output.format)}</span>
+          ${note}
+        </li>`;
+    }).join('');
+
+    declared.innerHTML = `
+      <label class="form-label">Fichiers générés</label>
+      <ul class="projects-files">${rows}</ul>
+      <p class="projects-hint">
+        Ces chemins sont déclarés par le schéma : ils ne sont pas modifiables ici. Un chemin qui dépend
+        des valeurs saisies est montré tel qu'il sera avec les valeurs par défaut.
+      </p>`;
+  }
+
   function fillConfigSelect(configs, selectedId) {
     const configSelect = $('setup-config');
     configSelect.innerHTML = '';
@@ -626,6 +739,10 @@
 
     hideStatus('project-setup-status');
     toggleModal('project-setup-modal', true);
+
+    // Le schéma dit peut-être déjà où vont ses fichiers : dans ce cas il n'y a
+    // rien à demander.
+    loadSetupOutputs();
   }
 
   /**
@@ -649,11 +766,15 @@
     fillConfigSelect(state.availableConfigs, state.manifest.config.id);
     $('setup-ref').value = state.manifest.config.ref || '';
     updateSetupRefVisibility();
-    $('setup-output').value = state.manifest.output.path || '';
-    $('setup-format').value = state.manifest.output.format || '';
+
+    const primary = state.manifest.outputs[0] || null;
+    $('setup-output').value = primary ? primary.path : '';
+    $('setup-format').value = primary && primary.format ? primary.format : '';
 
     hideStatus('project-setup-status');
     toggleModal('project-setup-modal', true);
+
+    loadSetupOutputs();
     $('setup-output').focus();
   }
 
@@ -665,28 +786,61 @@
     $('setup-ref-group').style.display = supportsRef ? '' : 'none';
   }
 
+  /**
+   * Le manifeste que la fenêtre enregistre.
+   *
+   * Quand le schéma déclare ses sorties, la liste `outputs` est le relevé de ce
+   * qu'il produira — chemins résolus sur les valeurs par défaut — et la
+   * publication la remettra à jour. Sinon, elle porte l'unique fichier saisi ici.
+   *
+   * @returns {object|null} `null` quand un fichier est attendu et n'a pas été saisi.
+   */
   function collectSetupForm() {
-    const outputPath = $('setup-output').value.trim();
-    if (!outputPath) return null;
+    const declared = setupOutputs && setupOutputs.length > 0;
 
-    // Le sort des valeurs vides se règle sur l'aperçu, là où on en voit l'effet.
-    // Cette fenêtre ne le redemande pas : elle enregistre ce qui y est coché.
-    const keepEmpty = document.getElementById('chk-keep-empty');
+    let outputs;
+    if (declared && setupMode === 'edit') {
+      // Le relevé des fichiers est tenu par la publication, qui seule connaît les
+      // valeurs saisies : la fenêtre des paramètres n'y touche pas, sinon elle
+      // ramènerait les chemins à ce que donnent les valeurs par défaut — et
+      // déplacerait les fichiers déjà écrits.
+      outputs = [];
+    } else if (declared) {
+      // Un chemin qu'aucune valeur ne permet encore de résoudre n'est pas inscrit :
+      // il le sera à la première publication, quand le formulaire sera rempli.
+      outputs = setupOutputs
+        .filter(output => output.path && !output.pathError)
+        .map(output => ({
+          id: output.id,
+          path: output.path,
+          format: output.format,
+          keepEmpty: output.keepEmpty
+        }));
+    } else {
+      const outputPath = $('setup-output').value.trim();
+      if (!outputPath) return null;
+
+      // Le sort des valeurs vides se règle sur l'aperçu, là où on en voit l'effet.
+      // Cette fenêtre ne le redemande pas : elle enregistre ce qui y est coché.
+      const keepEmpty = document.getElementById('chk-keep-empty');
+      const primary = state.manifest ? state.manifest.outputs[0] : null;
+
+      outputs = [{
+        id: 'main',
+        path: outputPath,
+        // Vide : le serveur déduit le format de l'extension.
+        format: $('setup-format').value,
+        keepEmpty: keepEmpty ? !!keepEmpty.checked : !!(primary && primary.keepEmpty)
+      }];
+    }
 
     return {
-      version: 1,
+      version: 2,
       config: {
         id: $('setup-config').value,
         ref: $('setup-ref-group').style.display === 'none' ? '' : $('setup-ref').value.trim()
       },
-      output: {
-        path: outputPath,
-        // Vide : le serveur déduit le format de l'extension.
-        format: $('setup-format').value,
-        keepEmpty: keepEmpty
-          ? !!keepEmpty.checked
-          : !!(state.manifest && state.manifest.output.keepEmpty)
-      }
+      outputs
     };
   }
 
@@ -811,19 +965,23 @@
       branch: result.manifest.config.ref || ''
     });
 
-    if (result.manifest.output.format) {
-      setFormat(result.manifest.output.format);
+    // Le format et le sort des valeurs vides ne viennent du manifeste que pour un
+    // schéma muet : dès qu'il déclare ses sorties, c'est lui qui en décide, sortie
+    // par sortie, et l'interface ne les propose plus.
+    const primary = result.manifest.outputs[0] || null;
+    const imposed = typeof schemaDeclaresOutputs === 'function' && schemaDeclaresOutputs();
+    if (!imposed && primary) {
+      if (primary.format) setFormat(primary.format);
+      if (typeof setKeepEmpty === 'function') setKeepEmpty(primary.keepEmpty);
     }
-    if (typeof setKeepEmpty === 'function') setKeepEmpty(result.manifest.output.keepEmpty);
 
     const values = options.values
       || result.values
-      || parseExistingOutput(result.outputContent, result.manifest.output.format);
-    if (values) {
-      const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
-      if (activeSchema && activeSchema.fields) {
-        populateFormFromData(values, activeSchema.fields);
-      }
+      || (canSeedFromOutput()
+        ? parseExistingOutput(result.outputContent, primary ? primary.format : 'yaml')
+        : null);
+    if (values && typeof applyProjectValues === 'function') {
+      applyProjectValues(values);
     }
 
     updateLiveOutput();
@@ -858,6 +1016,18 @@
     }
 
     setProjectStatus(`Projet ouvert — ${origin}.`, 'success');
+  }
+
+  /**
+   * Le fichier déjà présent dans le dépôt peut-il repeupler le formulaire ?
+   *
+   * Seulement s'il porte les valeurs telles qu'elles ont été saisies. Dès qu'une
+   * sortie applique un gabarit, le fichier généré est une autre structure : la
+   * relire donnerait des champs qui ne correspondent à rien.
+   */
+  function canSeedFromOutput() {
+    if (typeof buildOutputs !== 'function') return true;
+    return !buildOutputs().some(output => output.hasTemplate);
   }
 
   // Sans fichier d'état, on repart du fichier généré présent dans le dépôt.
@@ -916,6 +1086,8 @@
       // Brouillon partagé : le document complet circule pour que les
       // changements de structure (élément ajouté, supprimé, renommé) arrivent
       // aux autres participants, dans les deux modes de saisie.
+      // Le brouillon reste par onglet (`documentScope`) : il ne porte donc que
+      // les valeurs de l'onglet affiché, pas le relevé de tous les documents.
       collectDocument: () => (typeof collectCurrentValues === 'function' ? collectCurrentValues() : null),
       documentScope: () => (typeof currentDocumentScope === 'function' ? currentDocumentScope() : 'main'),
       applyDocument: values => {
@@ -1074,9 +1246,27 @@
       url: state.project.webUrl || '',
       meta:
         `<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>${pending}`
-        + `<span class="hdr-dot">•</span><span title="Fichier généré">`
-        + `${escapeHtml(state.manifest.output.path)}</span>`
+        + `<span class="hdr-dot">•</span>${renderOutputsLabel()}`
     };
+  }
+
+  /**
+   * Les fichiers du projet, en une ligne.
+   *
+   * Le relevé de `.formatter.yml` est vide tant qu'un schéma dont les chemins
+   * dépendent des valeurs n'a rien publié : la ligne le dit plutôt que de laisser
+   * un blanc.
+   */
+  function renderOutputsLabel() {
+    const paths = state.manifest.outputs.map(output => output.path).filter(Boolean);
+
+    if (paths.length === 0) {
+      return '<span title="Les fichiers sont déclarés par le schéma et seront écrits à la première publication">'
+        + 'fichiers du schéma</span>';
+    }
+
+    const extra = paths.length > 1 ? ` +${paths.length - 1}` : '';
+    return `<span title="${escapeHtml(paths.join('\n'))}">${escapeHtml(paths[0])}${extra}</span>`;
   }
 
   // Bande de message commune à toute l'application, sous l'en-tête.
@@ -1092,17 +1282,44 @@
     }
   }
 
+  /**
+   * Ce qu'un aperçu ou une publication envoie au serveur.
+   *
+   * Les fichiers viennent de `buildOutputs()`, la même résolution que l'aperçu :
+   * ce qui est publié est exactement ce qui est affiché. Une sortie que sa
+   * condition écarte, ou dont le chemin n'est pas exploitable, n'y figure pas —
+   * `brokenOutputs()` s'en charge auprès de l'utilisateur.
+   */
   function currentPayload() {
+    const outputs = typeof buildOutputs === 'function' ? buildOutputs() : [];
+
     return {
       provider: state.providerId,
       project: state.project.id,
       sourceBranch: state.sourceBranch,
-      content: generateOutputText(),
-      // `activeFormData` et non `extractFormData` : en mode graphique, le DOM du
+      files: outputs
+        .filter(output => output.included && output.path && !output.pathError)
+        .map(output => ({
+          id: output.key,
+          path: output.path,
+          format: output.format,
+          keepEmpty: output.keepEmpty,
+          content: output.text
+        })),
+      // `projectValues` et non `extractFormData` : en mode graphique, le DOM du
       // formulaire est en retard sur le graphe, et publier son contenu écrirait
-      // dans le dépôt un état que personne n'a sous les yeux.
-      values: activeFormData()
+      // dans le dépôt un état que personne n'a sous les yeux. Un schéma
+      // multi-documents y met les valeurs de tous ses onglets.
+      values: typeof projectValues === 'function' ? projectValues() : null
     };
+  }
+
+  // Sorties qui devraient être écrites mais ne peuvent pas l'être : chemin vide
+  // (schéma muet dont le projet n'indique aucun fichier) ou inexploitable
+  // (interpolation qui n'a rien donné). Rien n'est publié tant qu'il en reste.
+  function brokenOutputs() {
+    const outputs = typeof buildOutputs === 'function' ? buildOutputs() : [];
+    return outputs.filter(output => output.included && (!output.path || output.pathError));
   }
 
   /* ================================================================ *
@@ -1384,8 +1601,31 @@
     hideStatus('project-push-status');
     const confirmButton = $('btn-project-push-confirm');
     confirmButton.textContent = 'Publier';
+    // L'état d'un aperçu précédent ne doit pas décider de celui-ci.
+    confirmButton.disabled = false;
     state.pushForce = false;
     toggleModal('project-push-modal', true);
+
+    // Un fichier dont on ne sait pas où il va ne part pas, et l'aperçu n'a pas
+    // à être calculé pour l'apprendre.
+    const broken = brokenOutputs();
+    if (broken.length > 0) {
+      FormatterDiff.clear($('project-push-diff'));
+      confirmButton.disabled = true;
+      const details = broken
+        .map(output => `<li><strong>${escapeHtml(output.name)}</strong> — `
+          + `${escapeHtml(output.pathError || 'aucun fichier de destination indiqué')}</li>`)
+        .join('');
+      showStatus(
+        'project-push-status',
+        `<strong>Publication impossible</strong> : le fichier de destination n'est pas déterminé.`
+        + `<ul class="projects-consequences">${details}</ul>`
+        + `Complétez les champs dont dépend le chemin, ou corrigez le schéma.`,
+        'danger',
+        true
+      );
+      return;
+    }
 
     try {
       const result = await api('/api/git/diff', { method: 'POST', body: currentPayload() });
@@ -1406,6 +1646,15 @@
       const newFiles = result.newFiles.length > 0
         ? `<br>Nouveaux fichiers : ${result.newFiles.map(file => `<code>${escapeHtml(file)}</code>`).join(', ')}`
         : '';
+      // Ce que cette publication écrit, et ce qu'elle retire : un fichier peut
+      // quitter le projet parce que sa condition s'est refermée ou que son
+      // chemin a suivi une valeur.
+      const written = (result.outputs || []).length > 0
+        ? `<br>Fichiers écrits : ${result.outputs.map(output => `<code>${escapeHtml(output.path)}</code>`).join(', ')}`
+        : '';
+      const removed = (result.removals || []).length > 0
+        ? `<br>Retirés du dépôt : ${result.removals.map(path => `<code>${escapeHtml(path)}</code>`).join(', ')}`
+        : '';
       // Le manifeste préparé à l'initialisation, ou réécrit par la fenêtre des
       // paramètres, est déjà commité localement : il n'apparaît donc pas dans le
       // diff, mais partira avec cette publication.
@@ -1421,7 +1670,7 @@
           + ` la version présente sur la forge, dont l'historique actuel sera perdu.`
         : '';
       $('project-push-summary').innerHTML =
-        `Destination : <code>${escapeHtml(state.workBranch)}</code>${newFiles}${pending}${diverged}`;
+        `Destination : <code>${escapeHtml(state.workBranch)}</code>${written}${removed}${newFiles}${pending}${diverged}`;
       FormatterDiff.render($('project-push-diff'), {
         patch: result.patch,
         stat: result.stat,
@@ -1846,7 +2095,13 @@
     $('btn-project-open-confirm').addEventListener('click', confirmProjectOpen);
 
     $('btn-close-project-setup').addEventListener('click', () => toggleModal('project-setup-modal', false));
-    $('setup-config').addEventListener('change', updateSetupRefVisibility);
+    // Changer de schéma, ou de branche de schéma, change les fichiers déclarés :
+    // la fenêtre va les relire avant de demander quoi que ce soit.
+    $('setup-config').addEventListener('change', () => {
+      updateSetupRefVisibility();
+      loadSetupOutputs();
+    });
+    $('setup-ref').addEventListener('change', loadSetupOutputs);
     $('btn-project-setup-confirm').addEventListener('click', confirmSetup);
 
     $('btn-project-settings').addEventListener('click', openSettingsModal);
@@ -1912,6 +2167,14 @@
       configId: state.manifest.config.id,
       branch: state.manifest.config.ref || ''
     } : null),
+
+    // Ce que le projet fournit à un schéma qui ne déclare pas ses sorties : le
+    // fichier inscrit dans `.formatter.yml`, faute de quoi la génération ne
+    // saurait pas où elle va.
+    outputFallback: () => {
+      const primary = state.manifest ? state.manifest.outputs[0] : null;
+      return primary ? { path: primary.path, format: primary.format, keepEmpty: primary.keepEmpty } : null;
+    },
 
     close: closeProject
   };

@@ -1,5 +1,7 @@
 title: "Configuration Déploiement Microservice"
-outputFormat: "yaml"
+# Un seul fichier, dont le chemin suit le nom saisi dans le formulaire.
+outputs:
+  - path: "services/${appName}/values.yaml"
 fields:
   - name: appName
     label: "Nom de l'application"

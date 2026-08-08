@@ -698,10 +698,16 @@ select.form-control {
   padding-right: 40px;
 }
 
+/* La liste déroulante d'un <select> est dessinée par le système, sur sa propre
+   surface — claire par défaut, quel que soit le fond de la page. Sans fond
+   opaque posé ici, le texte clair du thème s'écrit en blanc sur blanc : tout
+   <select> de l'application doit figurer dans cette liste. */
 select.form-control option,
 select.form-control optgroup,
 .select-sm option,
-.select-sm optgroup {
+.select-sm optgroup,
+.graph-output-select option,
+.graph-output-select optgroup {
   background-color: #0f172a; /* Fond sombre ardoise */
   color: var(--text-main);   /* Texte clair */
 }
@@ -947,13 +953,210 @@ input:checked + .slider:before {
   box-shadow: 0 2px 6px rgba(79, 70, 229, 0.4);
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   Fichiers générés (outputs)
+
+   Un schéma peut produire plusieurs fichiers : chacun a son onglet dans
+   l'aperçu, qui en porte le chemin — c'est lui qui dit où il sera écrit — et
+   son format. Le format n'étant plus choisi dans l'interface, les boutons
+   YAML/JSON/HCL et la case « valeurs vides », que le schéma décide sortie par
+   sortie, disparaissent alors des deux vues.
+   ══════════════════════════════════════════════════════════════════════ */
+
+.output-tab-bar {
+  display: flex;
+  background: rgba(255, 255, 255, 0.01);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0 12px;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 0 0 auto;
+}
+
+.output-tab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.output-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+
+.output-tab:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.output-tab.active {
+  color: #a5b4fc;
+  border-bottom-color: var(--color-primary-hover);
+  background: rgba(99, 102, 241, 0.04);
+}
+
+.output-tab-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.output-tab-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.output-tab-path {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.output-tab-format {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+/* Sortie dont la condition « when » n'est pas remplie : le fichier ne sera pas
+   écrit. L'onglet reste consultable, mais dit qu'il ne produit rien. */
+.output-tab.is-skipped .output-tab-name {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+/* Frontière entre ce qui part et ce qui ne part pas. Elle est nommée : « après
+   ce trait, rien n'est écrit » doit se lire sans ouvrir un onglet. */
+.output-tab-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 4px 0 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* ── Fichier qui ne partira pas : la raison, à la place du contenu ──
+   Un aperçu vide ou un commentaire dans le code laissait deviner ; ce panneau
+   dit ce qui se passe, pourquoi, et ce que ça change à la publication. */
+.output-notice {
+  flex: 0 0 auto;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.02);
+  border-left: 3px solid var(--text-muted);
+}
+
+.output-notice-skipped {
+  border-left-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.output-notice-invalid {
+  border-left-color: var(--color-danger);
+  background: rgba(239, 68, 68, 0.07);
+}
+
+.output-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 70ch;
+}
+
+.output-notice-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.output-notice p {
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.output-notice-condition code {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.output-notice-action {
+  color: var(--text-main);
+}
+
+/* Chemin inexploitable — interpolation vide, remontée de répertoire : rien ne
+   sera publié tant qu'il n'est pas corrigé. */
+.output-tab.is-invalid .output-tab-path {
+  color: var(--color-danger, #f87171);
+  opacity: 1;
+}
+
+.output-tab.is-invalid .output-tab-name::after {
+  content: ' ⚠';
+}
+
+body.outputs-declared .panel-output .format-toggle,
+body.outputs-declared .panel-output .setting-checkbox,
+body.outputs-declared .graph-output-format-toggle,
+body.outputs-declared .graph-output-setting {
+  display: none;
+}
+
+.graph-output-select {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  padding: 4px 6px;
+  max-width: 150px;
+}
+
+/* Colonne : le message d'un fichier non généré se pose au-dessus du code, qui
+   occupe ce qui reste. */
 .code-viewer-body {
   padding: 0;
   position: relative;
   background-color: #090c15;
+  display: flex;
+  flex-direction: column;
 }
 
 .code-container {
+  flex: 1 1 auto;
+  min-height: 0;
   height: 100%;
   width: 100%;
   margin: 0;

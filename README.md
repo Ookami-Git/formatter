@@ -287,7 +287,7 @@ L’en-tête tient trois zones, de gauche à droite :
 | **Publier…** | Projet Git ouvert : ouvre l’aperçu des modifications, où le diff exact est relu avant de commiter et pousser. |
 | **Écrire dans le dépôt…** | Prend la même place quand un dépôt non déclaré a été lu : écrit le fichier généré dans ce dépôt. Jamais visible en même temps que **Publier…**. |
 | Menu **« … »** | **Importer une configuration…**, **Recharger le schéma**, puis, projet ouvert, **Paramètres du projet…**, **Changer la branche source…** et **Supprimer la copie locale…**. |
-| **Paramètres du projet…** | Modifie le `.formatter.yml` du projet ouvert : schéma de référence, branche du schéma, fichier généré, format. Les valeurs vides se règlent sur la case **Valeurs vides** de l’aperçu, dont la fenêtre enregistre l’état. |
+| **Paramètres du projet…** | Modifie le `.formatter.yml` du projet ouvert : schéma de référence et branche du schéma. Le fichier généré et son format ne s’y règlent que si le schéma ne déclare pas ses sorties (`outputs`) ; sinon ils y sont affichés en lecture seule. |
 | **Changer la branche source…** | Reconstruit la copie de travail sur une autre branche de la forge. |
 | **Supprimer la copie locale…** | Efface la copie de travail que le serveur conserve pour ce projet. Rien n'est touché sur la forge ; la prochaine ouverture reclone. |
 | **Recharger le schéma** | Recharge la structure du schéma depuis le serveur et réinitialise les valeurs en cours. Avec un projet Git ouvert, le formulaire des autres participants est reconstruit lui aussi (cf. [Recharger le schéma](#recharger-le-schéma)). |
@@ -602,7 +602,7 @@ que les départs sans projet déclaré (page blanche, dépôt Git non déclaré)
 | **Session** | Les identifiants Git de l'utilisateur, chiffrés dans un cookie `httpOnly`. Saisis une fois, valables 8 h. |
 | **Branche source** | Choisie à l'ouverture du projet. Elle sert au clonage et de cible de merge request — elle n'est jamais modifiée. |
 | **Branche de travail** | Toujours la même (`formatter`). Toutes les éditions y atterrissent. Elle n'est créée sur la forge qu'à la première publication. |
-| **`.formatter.yml`** | Commité dans le projet, sur la branche de travail. Indique sur quel schéma le projet se base, sur quelle branche source il est basé, et où écrire le fichier généré. |
+| **`.formatter.yml`** | Commité dans le projet, sur la branche de travail. Indique sur quel schéma le projet se base, sur quelle branche source il est basé, et quels fichiers il a produits — un seul, saisi à l'initialisation, ou le relevé de ceux que le schéma déclare. |
 
 ### Parcours administrateur
 
@@ -724,12 +724,15 @@ L'entrée **Paramètres du projet…** du menu **« … »** ouvre les réglages
 schéma en cours de route, puisque le sélecteur **Schéma** de l'en-tête disparaît tant qu'un projet est
 ouvert : c'est le manifeste qui décide.
 
-Modifiable : la **configuration de référence** (`config.id`), la **branche ou le tag du schéma**
-(`config.ref`), le **fichier généré** (`output.path`), son **format** (`output.format`, déduit de
-l'extension si laissé sur « Déduit de l'extension »).
+Modifiable : la **configuration de référence** (`config.id`) et la **branche ou le tag du schéma**
+(`config.ref`).
 
-La conservation des **valeurs vides** (`output.keepEmpty`) se règle sur la case **Valeurs vides** de
-l'aperçu ; la fenêtre enregistre ce qui y est coché.
+Le **fichier généré** (`outputs[].path`) et son **format** ne sont proposés que si le schéma ne
+déclare pas ses sorties. Dès qu'il en déclare (`outputs` dans le schéma), la fenêtre les affiche
+en lecture seule : c'est le schéma qui décide où vont les fichiers, et la liste peut même dépendre
+des valeurs saisies. La conservation des **valeurs vides** suit la même règle : réglée sortie par
+sortie dans le schéma (`keepEmpty`), ou par la case **Valeurs vides** de l'aperçu pour un schéma
+muet — la fenêtre enregistre alors ce qui y est coché.
 
 - **Rien n'est envoyé sur la forge à l'enregistrement** : le nouveau manifeste est commité dans la
   copie de travail du serveur et part avec la prochaine publication. L'en-tête affiche
@@ -739,7 +742,8 @@ l'aperçu ; la fenêtre enregistre ce qui y est coché.
 - **Changer le fichier généré le déplace** : le fichier existant et les valeurs saisies
   (`state.path`) sont réécrits à leur nouvelle place et retirés de l'ancienne, pour que le dépôt ne
   garde pas un fichier orphelin que plus rien ne met à jour. Un `state.path` réglé à la main dans le
-  dépôt, lui, n'est jamais déplacé.
+  dépôt, lui, n'est jamais déplacé. Le même déplacement a lieu tout seul, à la publication, quand
+  un chemin déclaré par le schéma suit une valeur qui vient de changer.
 - Ce que la fenêtre n'expose pas — `git.workBranch`, `git.sourceBranch`, `git.commitMessage` — est
   conservé tel quel. La base du projet se change par **Changer la branche source…**, le message de
   commit dans la fenêtre de publication.
@@ -833,27 +837,41 @@ bannière d'avertissements : l'utilisateur peut immédiatement choisir un autre 
 Placé à la racine du dépôt projet, il rend le projet autonome :
 
 ```yaml
-version: 1
+version: 2
 config:
   id: socle-k8s          # identifiant d'une configuration déclarée dans l'application
   ref: v2.3.0            # branche ou tag du dépôt de schéma (vide = branche par défaut)
-output:
-  path: envs/prod/values.yaml   # fichier généré, relatif à la racine du dépôt
-  format: yaml                  # optionnel : déduit de l'extension
-  keepEmpty: false              # conserver les valeurs vides dans la sortie
+outputs:                 # fichiers du projet, dans l'ordre de génération
+  - id: main
+    path: envs/prod/values.yaml   # relatif à la racine du dépôt
+    format: yaml                  # optionnel : déduit de l'extension
+    keepEmpty: false              # conserver les valeurs vides dans ce fichier
 state:
-  path: envs/prod/.formatter-values.yml   # valeurs du formulaire, rechargées à la réouverture
+  path: .formatter-values.yml     # valeurs du formulaire, rechargées à la réouverture
 git:
   workBranch: formatter
   sourceBranch: main       # base du projet et cible des merge requests
   commitMessage: "chore(formatter): mise à jour de la configuration"
 ```
 
-Seuls `config.id` et `output.path` sont obligatoires ; tout le reste a une valeur par défaut.
-Les chemins sont validés : un chemin absolu ou contenant `..` est refusé.
+Seul `config.id` est obligatoire ; tout le reste a une valeur par défaut. Les chemins sont
+validés : un chemin absolu ou contenant `..` est refusé.
+
+**`outputs` selon l'origine des chemins.** Si le schéma déclare ses sorties, cette liste est
+le **relevé des fichiers du dernier commit** : elle est tenue à jour par la publication, qui
+seule connaît les valeurs saisies, et sert à retirer du dépôt un fichier qu'une condition a
+refermée ou qu'un chemin interpolé a déplacé. Elle peut donc être vide avant la première
+publication. Si le schéma ne déclare rien, elle porte l'unique fichier saisi à
+l'initialisation du projet.
 
 Le fichier reste modifiable à la main dans le dépôt, ou depuis le bouton **Paramètres** de la barre
-de projet pour tout ce que `config` et `output` contiennent.
+de projet — qui n'expose le chemin que pour un schéma sans `outputs`, puisqu'ailleurs c'est le
+schéma qui décide.
+
+> **Rétrocompatibilité :** un manifeste de version 1 (`output:` au singulier, un seul fichier)
+> est relu et migré automatiquement en mémoire ; il est réécrit en version 2 à la première
+> publication. Les valeurs rangées par les versions précédentes à côté du fichier généré
+> (`.formatter-values.yml`, ou `.formatter-abstract-values.yml`) continuent d'être trouvées.
 
 `git.sourceBranch` est écrit à l'initialisation et mis à jour par **Changer la branche source**. C'est lui qui
 permet d'ouvrir un projet en cours **sans poser de question** : la branche demandée par le client est
@@ -1358,9 +1376,108 @@ Un schéma de configuration valide est constitué d'un objet racine contenant le
 | :--- | :--- | :--- |
 | `title` | `string` | Le titre principal affiché en haut du formulaire. |
 | `description` | `string` | Un texte explicatif affiché sous le titre (supporte le HTML basique). |
-| `outputFormat` | `string` | Format de sortie présélectionné par défaut (`json`, `yaml`, `hcl`). |
-| `outputTemplate` | `object` | Optionnel. Gabarit déclaratif pour restructurer et transformer les données du formulaire en sortie. |
+| `outputs` | `array` | Optionnel. Les fichiers que ce schéma produit : chemin, format et gabarit de chacun (voir ci-dessous). |
 | `fields` | `array` | Liste des définitions de champs composant le formulaire. |
+
+> [!IMPORTANT]
+> La clé est `outputs`, **au pluriel**. `output` au singulier — le nom qu'elle portait dans un
+> `.formatter.yml` de version 1 — n'est pas lu : le schéma paraît complet mais aucun gabarit
+> n'est appliqué, et l'aperçu montre les valeurs brutes du formulaire au lieu du fichier
+> transformé. L'application le signale dans sa bannière d'avertissements.
+>
+> Même chose pour `outputTemplate` et `outputFormat` à la racine, qui ne sont **plus lus** :
+> déplacez le gabarit et le format dans une entrée de `outputs`.
+
+---
+
+#### 📤 Les fichiers produits (`outputs`)
+
+Un schéma déclare lui-même où va ce qu'il génère — et il peut produire **plusieurs
+fichiers depuis un seul formulaire**, chacun avec son format et sa propre
+transformation. La question « dans quel fichier écrire ? » n'est alors plus posée à
+l'utilisateur, ni à l'initialisation d'un projet Git, ni dans ses paramètres.
+
+| Propriété | Type | Description |
+| :--- | :--- | :--- |
+| `path` | `string` | Chemin du fichier, relatif à la racine du dépôt. Les répertoires manquants sont créés. **Interpolable** : `apps/${app_name}/${environment}/values.yaml`. Requis dès que le schéma déclare plus d'une sortie. |
+| `format` | `string` | `yaml`, `json` ou `hcl`. Par défaut, déduit de l'extension de `path` (`.json` ➜ json, `.tf`/`.tfvars`/`.hcl` ➜ hcl, sinon yaml). |
+| `template` | `object` | Optionnel. Gabarit de transformation appliqué aux valeurs du formulaire (voir *Moteur d'abstraction*). Absent : le fichier reprend les valeurs telles quelles. |
+| `when` | `string` \| `boolean` | Optionnel. Le fichier n'est généré que si l'expression est vraie. Sinon il n'est pas écrit — et il est **retiré du dépôt** s'il y avait été publié auparavant. |
+| `keepEmpty` | `boolean` | Optionnel, `false` par défaut. Conserve les clés dont la valeur est vide dans ce fichier. |
+| `id` | `string` | Optionnel. Clé stable de la sortie (`output-1`, `output-2`… par défaut). Sert au suivi des fichiers écrits, aux messages d'erreur et au paramètre `output` de `/api/format`. |
+| `name` | `string` | Optionnel. Libellé de l'onglet d'aperçu. Par défaut, le nom du fichier. |
+
+```yaml
+title: "Déploiement applicatif"
+
+outputs:
+  - id: deployment
+    name: "Deployment"
+    path: "apps/${app_name}/${environment}/deployment.yaml"
+    template:
+      apiVersion: "apps/v1"
+      kind: "Deployment"
+      metadata:
+        name: "${app_name}"
+      spec:
+        replicas: "${replicas}"
+
+  - id: terraform
+    name: "Variables Terraform"
+    path: "apps/${app_name}/${environment}/terraform.tfvars"
+    format: "hcl"
+    template:
+      app_name: "${app_name}"
+      replicas: "${replicas}"
+
+  # Réservé à la production : ailleurs, le fichier n'est pas écrit.
+  - id: alerting
+    path: "apps/${app_name}/${environment}/alerts.yaml"
+    when: "environment === 'prod'"
+    template:
+      groups:
+        - name: "${app_name}-availability"
+
+fields:
+  - name: app_name
+    type: "string"
+    required: true
+  - name: environment
+    type: "select"
+    options: ["staging", "prod"]
+  - name: replicas
+    type: "integer"
+    default: 2
+```
+
+Dans l'interface, chaque sortie a son **onglet d'aperçu**, qui affiche le chemin résolu
+et le format. Les boutons `YAML / JSON / HCL` et la case **Valeurs vides** ne s'affichent
+que pour un schéma qui ne déclare aucune sortie : sinon, c'est le schéma qui en décide,
+fichier par fichier. Un exemple complet est fourni dans
+[`examples/multi-outputs-schema.yaml`](examples/multi-outputs-schema.yaml).
+
+**Ce qui part et ce qui ne part pas se lit dans la liste.** Les fichiers qu'aucune valeur
+ne produit — condition `when` non remplie — sont regroupés derrière un séparateur nommé
+(`N fichiers non générés`), après ceux qui seront écrits ; en mode visuel, la liste
+déroulante les sépare en deux groupes. Ouvrir l'un d'eux n'affiche pas de contenu mais un
+message : la condition telle que le schéma l'écrit, et ce que cela change à la publication
+(le fichier n'est pas écrit, et il est retiré du dépôt s'il y avait été publié). Un fichier
+dont le chemin interpolé n'est pas exploitable est signalé de la même façon, en rouge.
+
+> [!TIP]
+> **Chemins qui suivent les valeurs.** Un `path` interpolé se déplace quand la valeur
+> dont il dépend change. La publication écrit alors le fichier à son nouvel emplacement
+> et **retire l'ancien du dépôt** : le relevé des fichiers du dernier commit est tenu
+> dans `.formatter.yml` (`outputs`), ce qui permet de ne jamais laisser d'orphelin.
+> Tant qu'une interpolation ne donne rien (champ requis encore vide), l'aperçu de
+> publication refuse de partir et dit quel fichier n'a pas de destination.
+
+##### Schéma sans `outputs`
+
+`outputs` est optionnel. Un schéma qui n'en déclare pas — c'est le cas d'un
+`variables.tf` Terraform — produit un seul fichier, dont le format se choisit dans
+l'interface et dont le chemin est demandé à l'ouverture du projet Git, comme
+auparavant.
 
 ---
 
@@ -1401,11 +1518,11 @@ Les noms et styles (`fa-solid`, `fa-regular`, `fa-brands`) sont consultables sur
 
 ---
 
-#### 🔄 Gabarit de Sortie et Moteur d'abstraction (`outputTemplate`)
+#### 🔄 Gabarit de Sortie et Moteur d'abstraction (`outputs[].template`)
 
-Par défaut, si la propriété `outputTemplate` est absente du schéma, l'application génère un document de sortie calqué directement sur les valeurs brutes saisies dans le formulaire (Input = Output).
+Par défaut, si une sortie ne porte pas de `template`, le fichier généré est calqué directement sur les valeurs brutes saisies dans le formulaire (Input = Output).
 
-L'ajout d'un `outputTemplate` à la racine de votre schéma permet de **dissocier complètement** la structure des données d'entrée (le formulaire) du document final généré (l'Output). Le moteur de transformation traite le template de façon récursive pour interpoler les variables, évaluer les conditions et générer des boucles complexes.
+L'ajout d'un `template` à une sortie permet de **dissocier complètement** la structure des données d'entrée (le formulaire) du document final généré (l'Output). Le moteur de transformation traite le template de façon récursive pour interpoler les variables, évaluer les conditions et générer des boucles complexes. Chaque sortie a le sien : deux fichiers peuvent présenter les mêmes valeurs de deux façons différentes.
 
 ##### Directives supportées dans le gabarit
 
@@ -1438,40 +1555,42 @@ Au sein du bloc `$item` (et de la clé `$key`), deux variables de boucle sont in
 - `_index` : Index 0-based de l'itération courante (0, 1, 2...).
 - `_count` : Nombre total d'itérations programmées dans la boucle.
 
-##### Exemple de schéma avec `outputTemplate`
+##### Exemple de schéma avec un gabarit
 
 ```yaml
 title: "Cluster Virtuel"
-outputFormat: "yaml"
 
-outputTemplate:
-  cluster_name: "${env}-${project_name}"
-  
-  # Génération d'une liste (tableau) de serveurs
-  vms:
-    $repeat: worker_count
-    $item:
-      name: "${env}-${project_name}-vm${_index + 1}"
-      role: "${_index === 0 ? 'primary' : 'worker'}"
-      cpu: "${vm_cpu}"
-      
-      # Bloc inclus conditionnellement si disque_supplementaire n'est pas vide
-      extra_disk:
-        $if: disque_supplementaire
-        $then:
-          size_gb: "${disque_supplementaire.taille_go}"
-          type: "${disque_supplementaire.type_disque}"
+outputs:
+  - id: cluster
+    path: "infra/${env}/${project_name}.yaml"
+    template:
+      cluster_name: "${env}-${project_name}"
 
-  # Génération d'une map (dictionnaire) dynamique via $key
-  vms_by_key:
-    $repeat: worker_count
-    $key: "vm-${_index + 1}"
-    $item:
-      role: "${_index === 0 ? 'primary' : 'replica'}"
+      # Génération d'une liste (tableau) de serveurs
+      vms:
+        $repeat: worker_count
+        $item:
+          name: "${env}-${project_name}-vm${_index + 1}"
+          role: "${_index === 0 ? 'primary' : 'worker'}"
+          cpu: "${vm_cpu}"
 
-  # Calculs globaux
-  metrics:
-    total_cpu: "${worker_count * vm_cpu}"
+          # Bloc inclus conditionnellement si disque_supplementaire n'est pas vide
+          extra_disk:
+            $if: disque_supplementaire
+            $then:
+              size_gb: "${disque_supplementaire.taille_go}"
+              type: "${disque_supplementaire.type_disque}"
+
+      # Génération d'une map (dictionnaire) dynamique via $key
+      vms_by_key:
+        $repeat: worker_count
+        $key: "vm-${_index + 1}"
+        $item:
+          role: "${_index === 0 ? 'primary' : 'replica'}"
+
+      # Calculs globaux
+      metrics:
+        total_cpu: "${worker_count * vm_cpu}"
 ```
 
 ---
@@ -1871,8 +1990,12 @@ Permet de formater des données brutes du formulaire. Les paramètres peuvent ê
 |---|---|---|
 | `config` ou `configId` | `string` | *(Optionnel)* ID de la configuration préconfigurée sur le serveur (ex: `"schema"`). |
 | `schema` | `object` ou `string` | *(Optionnel, corps uniquement)* Schéma brut au format JSON ou YAML (string). Utilisé si aucun `config` n'est fourni. |
-| `format` | `string` | *(Optionnel)* Format de sortie désiré (`"yaml"`, `"json"`, `"hcl"` / `"tfvars"`). Par défaut, utilise le format détecté ou `"yaml"`. |
-| `keepEmpty` | `boolean` | *(Optionnel)* Si `true` (ou `"true"` en query), conserve les valeurs vides. Par défaut (`false`), les valeurs vides sont nettoyées récursivement. |
+| `output` | `string` | *(Optionnel)* Sortie voulue du schéma : son `id`, ou son rang à partir de 1. Par défaut, la première. Une sortie inconnue répond `404` avec la liste des identifiants déclarés ; une sortie dont la condition `when` n'est pas remplie répond `409`. |
+| `format` | `string` | *(Optionnel)* Force le format (`"yaml"`, `"json"`, `"hcl"` / `"tfvars"`), à la place de celui que la sortie déclare. |
+| `keepEmpty` | `boolean` | *(Optionnel)* Si `true` (ou `"true"` en query), conserve les valeurs vides, à la place de ce que la sortie déclare. |
+
+Le gabarit appliqué est celui de la sortie visée (`outputs[].template`). Pour un schéma
+multi-documents, `output` désigne aussi le document auquel les valeurs envoyées appartiennent.
 
 **Données du formulaire (Input) :**
 - Les variables d'entrée peuvent être enveloppées dans une propriété `input`, `data` ou `formData` dans le corps JSON.
@@ -1913,17 +2036,24 @@ resources:
 ```json
 {
   "schema": {
-    "outputTemplate": {
-      "cluster": "${env}-${name}",
-      "replicas": "${count}"
-    }
+    "outputs": [
+      {
+        "id": "cluster",
+        "path": "clusters/${env}/${name}.json",
+        "format": "json",
+        "template": {
+          "cluster": "${env}-${name}",
+          "replicas": "${count}"
+        }
+      }
+    ]
   },
   "input": {
     "env": "prod",
     "name": "api",
     "count": 2
   },
-  "format": "json"
+  "output": "cluster"
 }
 ```
 
@@ -1944,7 +2074,7 @@ resources:
 
 ### Récupérer la structure du formulaire (`GET /api/form`)
 
-Permet de récupérer la structure de description pure d'un formulaire sous forme de JSON (contenant les métadonnées de titre, de description, et la liste des définitions de champs `fields`), en éliminant toutes les définitions liées aux templates de transformation et de format de sortie (`outputTemplate`, `outputFormat`).
+Permet de récupérer la structure de description pure d'un formulaire sous forme de JSON (contenant les métadonnées de titre, de description, et la liste des définitions de champs `fields`), en éliminant tout ce qui décrit les fichiers produits — chemins, formats et gabarits de transformation (`outputs`).
 
 **Paramètres Query String :**
 
@@ -2041,12 +2171,14 @@ formatter/
 │   ├── session.js            # Session Git chiffrée (cookie httpOnly)
 │   ├── workspace.js          # Copies de travail des projets (commit local, push à la publication, brouillon persisté)
 │   ├── manifest.js           # Lecture / écriture de .formatter.yml
+│   ├── publication.js        # Fichiers d'une publication : écritures, retraits, relevé du manifeste
+│   ├── schema_validator.js   # Validation des sorties et des gabarits d'un schéma
 │   ├── realtime.js           # Présence, verrous, brouillon partagé (fusion par chemin)
 │   ├── git-providers/        # Implémentations par forge (GitLab)
 │   └── routes/git-routes.js  # Routes de la couche projets
 ├── public/                   # Frontend (Vanilla JS)
 │   ├── index.html
-│   ├── app.js                # Formulaire, sortie live, écrans
+│   ├── app.js                # Formulaire, sorties générées, écrans
 │   ├── app-router.js         # Routeur d'URL (une adresse par écran)
 │   ├── graph-engine.js       # Mode graphique (canvas)
 │   ├── projects.js           # Couche projets Git + bloc Git de l'accueil
@@ -2055,8 +2187,13 @@ formatter/
 │   ├── graph-styles.css
 │   ├── projects.css
 │   ├── home.css              # Écran d'accueil
-│   └── lib/                  # Dépendances front (Prism.js, js-yaml)
+│   └── lib/                  # Dépendances front + moteurs partagés avec le serveur
+│       ├── transform-engine.js  # Évaluation des gabarits ($repeat, $if, ${…})
+│       └── output-resolver.js   # Sorties d'un schéma : chemins, formats, conditions
 ├── server.js                 # Backend Express.js
+├── test_transform.js         # Tests du moteur de gabarits
+├── test_outputs.js           # Tests des sorties (normalisation, résolution, validation, manifeste)
+├── test_publication.js       # Test de publication multi-fichiers sur un dépôt Git local
 ├── .env.example              # Modèle de configuration locale (sans secret)
 ├── Dockerfile
 ├── .dockerignore

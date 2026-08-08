@@ -11,6 +11,7 @@ const yaml = require('js-yaml');
 const crypto = require('crypto');
 const parser = require('./lib/parser');
 const schemaValidator = require('./lib/schema_validator');
+const outputResolver = require('./public/lib/output-resolver');
 const httpClient = require('./lib/http-client');
 const gitRoutes = require('./lib/routes/git-routes');
 const providersConfig = require('./lib/providers-config');
@@ -113,6 +114,28 @@ async function fetchUrlContent(urlStr, ignoreSsl = false, customHeaders = {}) {
   return res.body;
 }
 
+/**
+ * Pose la liste canonique des sorties sur un schéma qui les déclare.
+ *
+ * Le client reçoit des entrées complètes — identifiant attribué, format déduit
+ * de l'extension — et n'a plus à refaire ce travail. L'ancien contrat
+ * (`outputTemplate` / `outputFormat` à la racine) n'est pas transmis : il n'est
+ * plus lu, et le validateur a déjà dit quoi migrer.
+ */
+function applyOutputs(schema) {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return schema;
+
+  if (outputResolver.declaresOutputs(schema)) {
+    schema.outputs = outputResolver.normalizeOutputs(schema);
+  } else {
+    delete schema.outputs;
+  }
+
+  delete schema.outputTemplate;
+  delete schema.outputFormat;
+  return schema;
+}
+
 function parseYamlDocs(fileContent) {
   const docsText = fileContent.split(/^---$/m);
   const parsedDocs = [];
@@ -155,6 +178,9 @@ function parseYamlDocs(fileContent) {
     const docPrefix = hasDocs ? `[${doc.tabName}]` : '';
     const schemaWarnings = schemaValidator.validateYamlSchema(doc.schema, docPrefix);
     warnings.push(...schemaWarnings);
+    // Après validation : elle doit voir le schéma tel qu'il est écrit, y compris
+    // les clés obsolètes qu'elle signale et que la normalisation retire.
+    applyOutputs(doc.schema);
   });
 
   return {
@@ -163,6 +189,19 @@ function parseYamlDocs(fileContent) {
     format: 'yaml',
     warnings: warnings
   };
+}
+
+// Un schéma JSON déclare ses sorties comme un schéma YAML : il passe par le même
+// validateur et la même normalisation.
+function parseJsonSchema(fileContent) {
+  try {
+    const parsed = JSON.parse(fileContent);
+    const warnings = schemaValidator.validateYamlSchema(parsed);
+    applyOutputs(parsed);
+    return { data: parsed, format: 'json', isMultiDoc: false, warnings };
+  } catch (e) {
+    return { data: {}, format: 'json', isMultiDoc: false, warnings: [`Erreur de syntaxe JSON : ${e.message}`] };
+  }
 }
 
 function parseConfigContent(fileContent, filePathOrUrl) {
@@ -174,24 +213,21 @@ function parseConfigContent(fileContent, filePathOrUrl) {
   } else if (ext === '.yaml' || ext === '.yml') {
     return parseYamlDocs(fileContent);
   } else if (ext === '.json') {
-    try {
-      return { data: JSON.parse(fileContent), format: 'json', isMultiDoc: false, warnings: [] };
-    } catch (e) {
-      return { data: {}, format: 'json', isMultiDoc: false, warnings: [`Erreur de syntaxe JSON : ${e.message}`] };
-    }
+    return parseJsonSchema(fileContent);
   }
 
   // Fallback detection by content
   if (fileContent.includes('variable')) {
     const parsed = parser.parseTerraformVariables(fileContent);
     return { data: parsed, format: 'hcl', isMultiDoc: false, warnings: parsed.warnings || [] };
-  } else {
-    try {
-      return { data: JSON.parse(fileContent), format: 'json', isMultiDoc: false, warnings: [] };
-    } catch {
-      return parseYamlDocs(fileContent);
-    }
   }
+
+  try {
+    JSON.parse(fileContent);
+  } catch {
+    return parseYamlDocs(fileContent);
+  }
+  return parseJsonSchema(fileContent);
 }
 
 async function loadSchemaData({ sourceType, localPath, gitRepoUrl, gitBranch, gitToken, gitConfigPath, url, urlIgnoreSsl, refresh }) {
@@ -503,11 +539,12 @@ app.get('/api/form', async (req, res) => {
       refresh: forceRefresh
     });
 
+    // Cette route ne décrit que le formulaire : les sorties — fichiers, formats
+    // et gabarits de transformation — n'y ont pas leur place.
     const cleanSchema = (schema) => {
       if (!schema || typeof schema !== 'object') return schema;
       const cleaned = { ...schema };
-      delete cleaned.outputTemplate;
-      delete cleaned.outputFormat;
+      delete cleaned.outputs;
       return cleaned;
     };
 
@@ -583,39 +620,24 @@ function mergeDeep(target, source) {
   return output;
 }
 
-// Helper to clean empty values from objects
-function cleanEmptyValues(obj) {
-  if (Array.isArray(obj)) {
-    return obj
-      .map(item => (item && typeof item === 'object') ? cleanEmptyValues(item) : item)
-      .filter(item => {
-        if (item === undefined || item === null || item === '') return false;
-        if (Array.isArray(item) && item.length === 0) return false;
-        if (typeof item === 'object' && Object.keys(item).length === 0) return false;
-        return true;
-      });
-  } else if (typeof obj === 'object' && obj !== null) {
-    const cleaned = {};
-    for (const [key, value] of Object.entries(obj)) {
-      if (value === undefined || value === null || value === '') {
-        continue;
-      }
-      if (Array.isArray(value) && value.length === 0) {
-        continue;
-      }
-      if (typeof value === 'object') {
-        const cleanedVal = cleanEmptyValues(value);
-        if (cleanedVal === undefined || cleanedVal === null) continue;
-        if (Array.isArray(cleanedVal) && cleanedVal.length === 0) continue;
-        if (typeof cleanedVal === 'object' && Object.keys(cleanedVal).length === 0) continue;
-        cleaned[key] = cleanedVal;
-        continue;
-      }
-      cleaned[key] = value;
-    }
-    return cleaned;
+/**
+ * Sortie visée par un appel : identifiant déclaré, ou index à partir de 1.
+ * Sans désignation, c'est la première sortie du schéma.
+ */
+function selectOutput(outputs, requested) {
+  if (requested === undefined || requested === null || String(requested).trim() === '') {
+    return outputs[0];
   }
-  return obj;
+
+  const wanted = String(requested).trim();
+  const byId = outputs.find(output => output.id === wanted);
+  if (byId) return byId;
+
+  if (/^\d+$/.test(wanted)) {
+    const index = Number(wanted) - 1;
+    if (index >= 0 && index < outputs.length) return outputs[index];
+  }
+  return null;
 }
 
 // Helper to escape HCL string
@@ -666,12 +688,22 @@ function toHCL(obj, indent = 0) {
   return hcl;
 }
 
-// Endpoint to format data based on a configuration or a provided schema (POST)
+/**
+ * Formate des valeurs sans passer par l'interface (POST).
+ *
+ * Un schéma pouvant produire plusieurs fichiers, `output` désigne la sortie
+ * voulue (identifiant ou index) ; sans lui, c'est la première qui répond.
+ * `format` et `keepEmpty` restent des surcharges d'appel : ce que la sortie
+ * déclare fait foi par défaut.
+ */
 app.post('/api/format', async (req, res) => {
   // Récupérer les paramètres depuis le query string ou le body
   const configId = req.query.config || req.query.configId || req.body.configId || req.body.config;
   const formatParam = req.query.format || req.body.format;
-  const keepEmpty = req.query.keepEmpty !== undefined ? (req.query.keepEmpty === 'true') : (req.body.keepEmpty === true);
+  const outputParam = req.query.output !== undefined ? req.query.output : req.body.output;
+  const keepEmptyParam = req.query.keepEmpty !== undefined
+    ? (req.query.keepEmpty === 'true')
+    : (req.body.keepEmpty === undefined ? undefined : req.body.keepEmpty === true);
   const schemaInput = req.body.schema;
 
   // Déterminer les données d'entrée
@@ -690,6 +722,7 @@ app.post('/api/format', async (req, res) => {
     delete rawInput.configId;
     delete rawInput.schema;
     delete rawInput.format;
+    delete rawInput.output;
     delete rawInput.keepEmpty;
   }
 
@@ -772,28 +805,51 @@ app.post('/api/format', async (req, res) => {
       }
     }
 
-    let targetSchema = schemaObj;
-    if (Array.isArray(schemaObj)) {
-      if (schemaObj.length === 0) {
-        throw new Error("Le schéma résolu est un tableau vide.");
-      }
-      targetSchema = schemaObj[0].schema || schemaObj[0];
+    // Un schéma multi-documents décrit plusieurs formulaires : la sortie demandée
+    // désigne du même coup celui auquel les valeurs envoyées appartiennent.
+    const documents = Array.isArray(schemaObj)
+      ? schemaObj.map(doc => (doc && doc.schema ? doc.schema : doc)).filter(Boolean)
+      : [schemaObj];
+    if (documents.length === 0) {
+      throw new Error("Le schéma résolu ne contient aucun document.");
     }
 
+    const candidates = [];
+    documents.forEach(schema => {
+      outputResolver.normalizeOutputs(schema).forEach(output => candidates.push({ schema, output }));
+    });
+
+    const selected = selectOutput(candidates.map(candidate => candidate.output), outputParam);
+    if (!selected) {
+      return res.status(404).json({
+        error: `Sortie « ${outputParam} » inconnue de ce schéma. `
+          + `Sorties déclarées : ${candidates.map(candidate => candidate.output.id).join(', ')}.`
+      });
+    }
+
+    const targetSchema = candidates.find(candidate => candidate.output === selected).schema;
     const defaults = targetSchema && targetSchema.fields ? getDefaultValues(targetSchema.fields) : {};
     const mergedInput = mergeDeep(defaults, rawInput);
 
-    let transformedData = { ...mergedInput };
-    if (targetSchema && targetSchema.outputTemplate) {
-      const { transformOutput } = require('./public/lib/transform-engine.js');
-      transformedData = transformOutput(mergedInput, targetSchema.outputTemplate);
+    // La sortie décide du gabarit ; l'appel peut encore imposer le format et le
+    // sort des valeurs vides, qui sont des choix de présentation.
+    const effective = { ...selected };
+    if (keepEmptyParam !== undefined) effective.keepEmpty = keepEmptyParam;
+
+    const resolved = outputResolver.resolveOutput(effective, mergedInput, {
+      format: detectedFormat || 'yaml',
+      keepEmpty: false
+    });
+
+    if (!resolved.included) {
+      return res.status(409).json({
+        error: `La sortie « ${resolved.id} » n'est pas générée avec ces valeurs : sa condition `
+          + `« ${selected.when} » n'est pas remplie.`
+      });
     }
 
-    if (keepEmpty !== true) {
-      transformedData = cleanEmptyValues(transformedData);
-    }
-
-    const requestedFormat = (formatParam || detectedFormat || 'yaml').toLowerCase();
+    const transformedData = resolved.data;
+    const requestedFormat = formatParam ? String(formatParam).toLowerCase() : resolved.format;
     let formattedText = '';
 
     switch (requestedFormat) {

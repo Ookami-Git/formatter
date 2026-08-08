@@ -205,6 +205,44 @@
   margin-top: 4px;
 }
 
+/* Fichiers imposés par le schéma : la fenêtre les montre, elle ne les demande
+   pas. Le chemin est l'information principale, ce qui le produit vient après. */
+.projects-files {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.projects-files li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.projects-files code {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-main);
+  word-break: break-all;
+}
+
+.projects-file-meta {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.projects-file-note {
+  font-size: 0.7rem;
+  color: #fbbf24;
+}
+
 .projects-spinner {
   display: inline-block;
   width: 12px;

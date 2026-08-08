@@ -1,6 +1,7 @@
 title: "Démo Options URL Dynamiques"
 description: "Ce formulaire démontre le chargement d'options de sélection depuis une URL HTTP(S) avec différentes méthodes d'authentification et de filtrage."
-outputFormat: "yaml"
+outputs:
+  - path: "demo/options-url.yaml"
 fields:
   - name: environment_simple
     label: "Environnement (URL simple)"

@@ -11,12 +11,15 @@ Ce projet est un générateur de formulaire dynamique Single Page Application (S
 - **Backend / Serveur :**
   - `./server.js` : Point d'entrée de l'application Express. Gère le serveur HTTP, les routes d'API, le clonage/mise à jour dynamique des dépôts Git contenant les schémas, le proxying/cache des URLs externes pour les options dynamiques, et le healthcheck (`/healthz`).
   - `./lib/parser.js` : Parseur principal. Lit les schémas d'entrée (YAML, JSON ou Terraform HCL `.tf`) et les convertit en une structure unifiée de champs pour le formulaire.
+  - `./lib/manifest.js` : Lecture / écriture de `.formatter.yml` (version 2 : liste `outputs`), avec migration d'un manifeste de version 1 (`output` au singulier).
+  - `./lib/publication.js` : Ce qu'une publication écrit et retire. Assainit les chemins annoncés par le client, calcule les fichiers orphelins à supprimer et tient le relevé des sorties dans `.formatter.yml`.
 - **Frontend / Client :**
   - `./public/index.html` : Structure HTML de l'application (SPA).
   - `./public/style.css` : Styles CSS vanille. Interface moderne, lisible, épurée et responsive (inspirée du design de Chrome/Edge/Discord/Spotify).
   - `./public/app.js` : Logique principale du client (rendu dynamique du formulaire, validation des champs, gestion des onglets multi-documents, requêtes pour `optionsUrl`, gestion des conditions de visibilité).
   - `./public/diff-view.js` + `./public/diff-view.css` : Rendu de l'aperçu de publication. Transforme le patch unifié renvoyé par `/api/git/diff` en vue côte à côte (avant à gauche, après à droite, portions réécrites surlignées dans la ligne), avec bascule vers la vue unifiée.
-  - `./public/lib/transform-engine.js` : Moteur d'évaluation récursif pour la couche d'abstraction (`outputTemplate`). Gère les interpolations de variables `${expression}`, les conditions `$if`, et les boucles `$repeat`.
+  - `./public/lib/transform-engine.js` : Moteur d'évaluation récursif pour la couche d'abstraction (`outputs[].template`). Gère les interpolations de variables `${expression}`, les conditions `$if`, et les boucles `$repeat`.
+  - `./public/lib/output-resolver.js` : Les fichiers qu'un schéma produit (`outputs`). Normalise les sorties déclarées (identifiant, format déduit de l'extension) et les résout sur les valeurs saisies : condition `when`, chemin interpolé, gabarit, sort des valeurs vides. Chargé aussi bien par le navigateur que par le serveur.
 - **Déploiement et CI/CD :**
   - `./Dockerfile` : Configuration de l'image Docker multi-stage basée sur Node.js 22-alpine (étape `deps` qui installe les dépendances avec pnpm, puis étape `runner` sans gestionnaire de paquets).
   - `./pnpm-workspace.yaml` : Réglages de durcissement de la chaîne d'approvisionnement (quarantaine `minimumReleaseAge`, `allowBuilds` vide). Depuis pnpm 11, ces réglages ne sont **pas** lus depuis `.npmrc`.
@@ -40,7 +43,9 @@ Ce projet est un générateur de formulaire dynamique Single Page Application (S
    - Si une installation échoue sur `strictDepBuilds` (dépendance réclamant un script `preinstall`/`postinstall`), c'est un **signal d'alarme de compromission** : lire le script avant tout, ne jamais l'ajouter à `allowBuilds` pour débloquer la CI.
    - Toute nouvelle dépendance doit être justifiée : `pnpm audit --prod` doit rester vert.
 5. **Qualité et Rétrocompatibilité :**
-   - **Source des valeurs saisies :** n'appelez jamais `extractFormData()` pour produire quelque chose qui sort de l'application (contenu généré, diff, publication Git, brouillon partagé). Cette fonction lit le DOM du formulaire, qui n'est reconstruit qu'au retour depuis le mode graphique : en mode graphique, elle renvoie l'état d'avant les modifications. Passez par `activeFormData()` (ou `generateOutputText()`, qui s'appuie dessus), qui interroge `graphEngine` quand c'est lui qui tient les valeurs.
+   - **Source des valeurs saisies :** n'appelez jamais `extractFormData()` pour produire quelque chose qui sort de l'application (contenu généré, diff, publication Git, brouillon partagé). Cette fonction lit le DOM du formulaire, qui n'est reconstruit qu'au retour depuis le mode graphique : en mode graphique, elle renvoie l'état d'avant les modifications. Passez par `activeFormData()` (ou `buildOutputs()`, qui s'appuie dessus), qui interroge `graphEngine` quand c'est lui qui tient les valeurs.
+   - **Un seul endroit pour générer :** tout ce qui sort de l'application passe par `buildOutputs()` (`app.js`). Il résout les sorties déclarées par le schéma — tous les documents, condition `when`, chemin interpolé, gabarit, format — et rend la liste des fichiers avec leur texte. N'écrivez jamais un second chemin de génération (transformation + sérialisation à la main) : l'aperçu, la copie et la publication doivent montrer et écrire exactement la même chose.
+   - **Les chemins de fichiers viennent du schéma**, et peuvent dépendre des valeurs saisies. Le serveur ne les devine pas : il assainit ce que le client annonce (`lib/publication.js`) et tient dans `.formatter.yml` le relevé de ce qui a été écrit, pour retirer les orphelins à la publication suivante.
    - Préservez le support des formats existants (JSON, YAML, Terraform HCL).
    - Veillez à ce que le moteur de transformation (`transform-engine.js`) conserve les types de données natifs (nombres, booléens) lors de l'évaluation des expressions.
 

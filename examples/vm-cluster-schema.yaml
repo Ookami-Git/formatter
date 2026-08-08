@@ -3,7 +3,6 @@ description: >
   Ce schéma illustre les 3 fonctionnalités du moteur d'abstraction Input→Output :
   itération, nommage dynamique et héritage conditionnel.
   L'Output généré est un cluster de VMs complet, dissocié des champs du formulaire.
-outputFormat: "yaml"
 
 # ============================================================
 # OUTPUT TEMPLATE — Structure cible complètement dissociée
@@ -22,46 +21,51 @@ outputFormat: "yaml"
 #   $_index → index 0-based de l'itération courante
 #   $_count → nombre total d'itérations
 
-outputTemplate:
-  cluster_name: "${env}-${project_name}"
-  environment: "${env}"
-  region: "${region}"
+outputs:
+  - id: cluster
+    name: "Cluster de VMs"
+    path: "infra/${env}/${project_name}.yaml"
+    format: "yaml"
+    template:
+        cluster_name: "${env}-${project_name}"
+        environment: "${env}"
+        region: "${region}"
 
-  # Itération : génère `worker_count` objets dans le tableau `vms`
-  vms:
-    $repeat: worker_count     # Valeur prise depuis le champ Input `worker_count`
-    $item:
-      # Nommage dynamique : construit le nom de la VM depuis l'index et les variables
-      name: "${env}-${project_name}-vm${_index + 1}"
-      role: "${_index === 0 ? 'primary' : 'worker'}"
-      cpu: "${vm_cpu}"
-      ram_gb: "${vm_ram}"
+        # Itération : génère `worker_count` objets dans le tableau `vms`
+        vms:
+          $repeat: worker_count     # Valeur prise depuis le champ Input `worker_count`
+          $item:
+            # Nommage dynamique : construit le nom de la VM depuis l'index et les variables
+            name: "${env}-${project_name}-vm${_index + 1}"
+            role: "${_index === 0 ? 'primary' : 'worker'}"
+            cpu: "${vm_cpu}"
+            ram_gb: "${vm_ram}"
 
-      # Héritage conditionnel : injecte le bloc disque UNIQUEMENT si le champ est actif
-      extra_disk:
-        $if: disque_supplementaire      # Truthy si l'objet n'est pas vide
-        $then:
-          size_gb: "${disque_supplementaire.taille_go}"
-          type: "${disque_supplementaire.type_disque}"
-          mount_point: "${disque_supplementaire.point_montage}"
+            # Héritage conditionnel : injecte le bloc disque UNIQUEMENT si le champ est actif
+            extra_disk:
+              $if: disque_supplementaire      # Truthy si l'objet n'est pas vide
+              $then:
+                size_gb: "${disque_supplementaire.taille_go}"
+                type: "${disque_supplementaire.type_disque}"
+                mount_point: "${disque_supplementaire.point_montage}"
 
-      # Tags calculés dynamiquement
-      tags:
-        - "${env}"
-        - "${project_name}"
-        - "vm${_index + 1}"
-        - "${_index === 0 ? 'primary' : 'replica'}"
+            # Tags calculés dynamiquement
+            tags:
+              - "${env}"
+              - "${project_name}"
+              - "vm${_index + 1}"
+              - "${_index === 0 ? 'primary' : 'replica'}"
 
-  # Métadonnées calculées à partir des champs
-  metadata:
-    total_vms: "${worker_count}"
-    total_cpu: "${worker_count * vm_cpu}"
-    total_ram_gb: "${worker_count * vm_ram}"
-    generated_at: "auto"
+        # Métadonnées calculées à partir des champs
+        metadata:
+          total_vms: "${worker_count}"
+          total_cpu: "${worker_count * vm_cpu}"
+          total_ram_gb: "${worker_count * vm_ram}"
+          generated_at: "auto"
 
-# ============================================================
-# FIELDS — Champs du formulaire (dissociés de l'Output)
-# ============================================================
+      # ============================================================
+      # FIELDS — Champs du formulaire (dissociés de l'Output)
+      # ============================================================
 fields:
   - name: project_name
     label: "Nom du projet"

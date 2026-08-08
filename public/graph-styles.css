@@ -1487,10 +1487,15 @@
   flex-shrink: 0;
 }
 
+/* Colonne, comme la vue formulaire : le message d'un fichier non généré passe
+   au-dessus du contenu, qui prend la place restante. */
 .graph-output-body {
   flex: 1;
   overflow: auto;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .graph-output-body pre {
@@ -1498,9 +1503,20 @@
   border-radius: 0 !important;
   background: transparent !important;
   font-size: 0.78rem !important;
+  flex: 1 1 auto;
+  min-height: 0;
   height: 100%;
   overflow: auto;
   padding: 16px !important;
+}
+
+/* Panneau étroit : le message se resserre, sans changer de contenu. */
+.graph-output-body .output-notice {
+  padding: 14px 16px;
+}
+
+.graph-output-body .output-notice-title {
+  font-size: 0.85rem;
 }
 
 /* ── Drawer ── */

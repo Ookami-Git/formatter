@@ -761,6 +761,9 @@ async function loadConfig(forceRefresh = false, override = null) {
 
     isMultiDoc = !!result.isMultiDoc;
     activeConfigId = result.configId || '';
+    // Nouveau schéma, nouvelles sorties : l'aperçu repart de la première.
+    activeOutputIndex = 0;
+    lastOutputs = [];
     currentConfigMeta = {
       source: result.source,
       sourceType: result.sourceType
@@ -868,6 +871,10 @@ function switchTab(newIndex) {
 
   // Re-render form with cached data
   renderForm(activeSchema.fields, tabDataCache[activeTabIndex]);
+
+  // L'aperçu suit le document affiché : il montre son premier fichier, et non
+  // celui d'un document que l'on vient de quitter.
+  focusOutputOfDocument(activeTabIndex);
 
   updateLiveOutput();
   refreshGraphIfActive();
@@ -999,13 +1006,20 @@ function setFormat(format) {
   }
 }
 
+/**
+ * Les boutons de format suivent la sortie affichée.
+ *
+ * Quand le schéma déclare ses sorties, ce sont elles qui imposent le format : les
+ * boutons sont alors masqués (cf. `body.outputs-declared` dans style.css) et ne
+ * servent plus qu'à montrer lequel s'applique.
+ */
 function updateFormatButtons() {
+  const active = typeof activeOutput === 'function' ? activeOutput() : null;
+  const shown = active ? active.format : currentFormat;
+
   formatButtons.forEach(btn => {
-    if (btn.dataset.format === currentFormat) {
-      btn.classList.add('active');
-    } else {
-      btn.classList.remove('active');
-    }
+    if (!btn) return;
+    btn.classList.toggle('active', btn.dataset.format === shown);
   });
 }
 
@@ -2380,41 +2394,6 @@ function escapeHclString(str) {
   return str.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 }
 
-// Clean empty strings, empty arrays, and empty objects recursively
-function cleanEmptyValues(obj) {
-  if (Array.isArray(obj)) {
-    return obj
-      .map(item => (item && typeof item === 'object') ? cleanEmptyValues(item) : item)
-      .filter(item => {
-        if (item === undefined || item === null || item === '') return false;
-        if (Array.isArray(item) && item.length === 0) return false;
-        if (typeof item === 'object' && Object.keys(item).length === 0) return false;
-        return true;
-      });
-  } else if (typeof obj === 'object' && obj !== null) {
-    const cleaned = {};
-    for (const [key, value] of Object.entries(obj)) {
-      if (value === undefined || value === null || value === '') {
-        continue;
-      }
-      if (Array.isArray(value) && value.length === 0) {
-        continue;
-      }
-      if (typeof value === 'object') {
-        const cleanedVal = cleanEmptyValues(value);
-        if (cleanedVal === undefined || cleanedVal === null) continue;
-        if (Array.isArray(cleanedVal) && cleanedVal.length === 0) continue;
-        if (typeof cleanedVal === 'object' && Object.keys(cleanedVal).length === 0) continue;
-        cleaned[key] = cleanedVal;
-        continue;
-      }
-      cleaned[key] = value;
-    }
-    return cleaned;
-  }
-  return obj;
-}
-
 /**
  * Le mode graphique est-il celui qui tient les valeurs à cet instant ?
  *
@@ -2440,63 +2419,359 @@ function activeFormData(ignoreConditions = false) {
     : extractFormData(ignoreConditions);
 }
 
-// Helper to generate the text representation of the current form state
-function generateOutputText() {
-  if (!appSchema) return '';
+/* ==================================================================== *
+ * Sorties du schéma
+ *
+ * Un schéma déclare les fichiers qu'il produit (`outputs`) : chemin, format et
+ * gabarit propres à chacun. Tout ce qui sort de l'application — aperçu, copie,
+ * publication — passe par `buildOutputs()`, qui les résout ensemble : c'est le
+ * seul endroit où l'on décide ce que contient un fichier.
+ *
+ * Un schéma muet en a une seule, implicite : les valeurs brutes du formulaire,
+ * dans le format choisi dans l'interface, à l'emplacement que le projet indique.
+ * ==================================================================== */
 
-  let formData;
-  if (isGraphMode()) {
-    formData = graphEngine.toFormData();
-  } else {
-    formData = extractFormData();
-    // Les listes dépendantes sont des éléments du formulaire : rien à
-    // rafraîchir quand c'est le graphe qui fournit les valeurs.
-    const selectsChanged = updateDynamicDropdowns(formData);
-    if (selectsChanged) {
-      formData = extractFormData();
-    }
+// Sortie affichée dans l'aperçu. Indice dans la liste rendue par buildOutputs().
+let activeOutputIndex = 0;
+
+// Dernières sorties calculées : ce que la publication envoie et ce que la copie
+// reprend, sans les recalculer et risquer de livrer autre chose que l'affiché.
+let lastOutputs = [];
+
+function schemaDeclaresOutputs() {
+  if (!appSchema) return false;
+  const schemas = isMultiDoc ? appSchema.map(doc => doc.schema) : [appSchema];
+  return schemas.some(schema => declaresOutputs(schema));
+}
+
+/**
+ * Les documents à générer, avec leurs valeurs.
+ *
+ * Un schéma multi-documents en a un par onglet : celui à l'écran donne ses
+ * valeurs vivantes, les autres celles gardées en cache. Publier depuis un onglet
+ * ne doit pas laisser les fichiers des autres derrière.
+ */
+function outputDocuments(liveValues) {
+  if (!appSchema) return [];
+
+  if (!isMultiDoc) {
+    return [{ index: 0, tabName: '', schema: appSchema, values: liveValues }];
   }
 
-  const _activeSchemaForTransform = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
-  if (_activeSchemaForTransform && _activeSchemaForTransform.outputTemplate) {
-    try {
-      formData = transformOutput(formData, _activeSchemaForTransform.outputTemplate);
-    } catch (transformErr) {
-      console.error('[TransformEngine] Échec de la transformation, utilisation des données brutes :', transformErr);
-    }
-  }
+  return appSchema.map((doc, index) => ({
+    index,
+    tabName: doc.tabName,
+    schema: doc.schema,
+    values: index === activeTabIndex ? liveValues : (tabDataCache[index] || {})
+  }));
+}
 
-  if (elChkKeepEmpty && !elChkKeepEmpty.checked) {
-    formData = cleanEmptyValues(formData);
-  }
+// Valeurs de la vue active, listes dépendantes rafraîchies au passage. Les
+// options d'une liste peuvent dépendre d'un autre champ : elles se mettent à
+// jour avant qu'on lise le formulaire, pas après.
+function liveDocumentValues() {
+  if (isGraphMode()) return graphEngine.toFormData();
 
-  let formattedText = '';
+  const formData = extractFormData();
+  return updateDynamicDropdowns(formData) ? extractFormData() : formData;
+}
 
+function renderOutputText(data, format) {
   try {
-    switch (currentFormat) {
+    switch (format) {
       case 'json':
-        formattedText = JSON.stringify(formData, null, 2);
-        break;
-      case 'hcl':
-        formattedText = toHCL(formData).trim();
-        if (formattedText === '') {
-          formattedText = '# Aucun champ configuré';
-        }
-        break;
+        return JSON.stringify(data, null, 2);
+      case 'hcl': {
+        const text = toHCL(data).trim();
+        return text === '' ? '# Aucun champ configuré' : text;
+      }
       case 'yaml':
       default:
-        formattedText = jsyaml.dump(formData, {
-          indent: 2,
-          noRefs: true,
-          lineWidth: -1
-        });
-        break;
+        return jsyaml.dump(data, { indent: 2, noRefs: true, lineWidth: -1 });
     }
   } catch (err) {
-    formattedText = `# Erreur de formatage : ${err.message}`;
+    return `# Erreur de formatage : ${err.message}`;
+  }
+}
+
+/**
+ * Toutes les sorties du schéma, résolues sur les valeurs saisies.
+ *
+ * @returns {Array<{key, id, name, path, format, included, pathError, text,
+ *          docIndex, docName, implicit}>}
+ */
+function buildOutputs() {
+  if (!appSchema) return [];
+
+  // Ce que l'interface et le projet fournissent à une sortie implicite : le
+  // format choisi dans l'en-tête, le sort des valeurs vides coché à côté de
+  // l'aperçu, et le fichier inscrit dans `.formatter.yml`.
+  const project = (window.FormatterProjects && FormatterProjects.outputFallback)
+    ? FormatterProjects.outputFallback()
+    : null;
+  const fallback = {
+    path: project ? project.path : '',
+    format: currentFormat,
+    keepEmpty: !!(elChkKeepEmpty && elChkKeepEmpty.checked)
+  };
+
+  const outputs = [];
+  outputDocuments(liveDocumentValues()).forEach(doc => {
+    resolveOutputs(doc.schema, doc.values, fallback).forEach(resolved => {
+      outputs.push({
+        ...resolved,
+        docIndex: doc.index,
+        docName: doc.tabName,
+        // Identifiant unique dans toute l'application : deux documents peuvent
+        // nommer leurs sorties de la même façon.
+        key: isMultiDoc ? `tab${doc.index}.${resolved.id}` : resolved.id,
+        text: renderOutputText(resolved.data, resolved.format)
+      });
+    });
+  });
+
+  return outputs;
+}
+
+// Premier fichier d'un document donné, pour que l'aperçu suive l'onglet de saisie.
+function focusOutputOfDocument(docIndex) {
+  const found = buildOutputs().findIndex(output => output.docIndex === docIndex);
+  activeOutputIndex = found >= 0 ? found : 0;
+}
+
+// Sortie affichée, celle que la copie et le presse-papier reprennent.
+function activeOutput() {
+  if (lastOutputs.length === 0) return null;
+  return lastOutputs[activeOutputIndex] || lastOutputs[0];
+}
+
+// Texte de la sortie affichée. Conservé sous ce nom : c'est ce que l'écriture
+// directe dans un dépôt (hors projet) envoie.
+function generateOutputText() {
+  const outputs = buildOutputs();
+  if (outputs.length === 0) return '';
+  const active = outputs[activeOutputIndex] || outputs[0];
+  return active.text;
+}
+
+// Condition de génération, telle qu'écrite dans le schéma. Un `when` booléen ou
+// numérique est rendu tel quel : c'est ce que l'auteur du schéma a saisi.
+function conditionText(output) {
+  return (output && output.when !== null && output.when !== undefined)
+    ? String(output.when)
+    : '';
+}
+
+/**
+ * Ce que l'aperçu doit dire quand le fichier affiché ne partira pas.
+ *
+ * Deux cas, et un seul endroit pour les formuler : la condition du schéma n'est
+ * pas remplie (le fichier n'est pas généré), ou son chemin est inexploitable (il
+ * ne peut pas être écrit). Dans les deux cas, ce qui manque à l'utilisateur
+ * n'est pas le constat mais la raison et la conséquence.
+ *
+ * @returns {null|{kind, title, reason, condition, consequence, action, hideCode}}
+ */
+function outputNoticeFor(output) {
+  if (!output) return null;
+
+  if (!output.included) {
+    const condition = conditionText(output);
+    return {
+      kind: 'skipped',
+      title: "Ce fichier n'est pas généré",
+      reason: condition
+        ? 'Le schéma ne le produit que si sa condition est remplie. Avec les valeurs saisies, elle ne l’est pas.'
+        : 'Le schéma ne le produit pas avec les valeurs saisies.',
+      condition,
+      consequence: 'Il ne sera pas écrit lors de la publication. S’il avait été publié auparavant, '
+        + 'la prochaine publication le retirera du dépôt.',
+      action: condition
+        ? 'Pour le produire, modifiez les champs dont dépend cette condition.'
+        : '',
+      // Le contenu affiché serait celui d'un fichier qui n'existera pas : le
+      // montrer laisserait croire qu'il part avec les autres.
+      hideCode: true
+    };
   }
 
-  return formattedText;
+  if (output.pathError) {
+    return {
+      kind: 'invalid',
+      title: 'Ce fichier ne peut pas être écrit',
+      reason: `Son chemin dépend des valeurs saisies, et le résultat n’est pas exploitable : ${output.pathError}.`,
+      condition: '',
+      consequence: 'La publication est bloquée tant qu’il reste indéterminé : aucun fichier ne partirait au bon endroit.',
+      action: 'Complétez les champs dont le chemin dépend, ou corrigez le chemin déclaré par le schéma.',
+      hideCode: false
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Affiche — ou retire — ce message dans une vue.
+ *
+ * @param {string} noticeId Élément qui porte le message.
+ * @param {string} codeId   Élément qui porte le contenu, masqué quand le montrer
+ *                          induirait en erreur.
+ */
+function applyOutputNotice(noticeId, codeId, output) {
+  const notice = document.getElementById(noticeId);
+  const code = document.getElementById(codeId);
+  const content = outputNoticeFor(output);
+
+  if (!notice) return content;
+
+  if (!content) {
+    notice.style.display = 'none';
+    notice.innerHTML = '';
+    if (code) code.style.display = '';
+    return null;
+  }
+
+  const condition = content.condition
+    ? `<p class="output-notice-condition">Condition déclarée par le schéma :
+         <code>${escapeForHtml(content.condition)}</code></p>`
+    : '';
+  const action = content.action ? `<p class="output-notice-action">${escapeForHtml(content.action)}</p>` : '';
+
+  notice.className = `output-notice output-notice-${content.kind}`;
+  notice.style.display = '';
+  notice.innerHTML = `
+    <div class="output-notice-body">
+      <strong class="output-notice-title">${escapeForHtml(content.title)}</strong>
+      <p>${escapeForHtml(content.reason)}</p>
+      ${condition}
+      <p class="output-notice-consequence">${escapeForHtml(content.consequence)}</p>
+      ${action}
+    </div>
+  `;
+
+  if (code) code.style.display = content.hideCode ? 'none' : '';
+  return content;
+}
+
+/**
+ * Onglets d'aperçu : un par fichier généré.
+ *
+ * Rendus seulement quand le schéma déclare ses sorties — sinon il n'y a qu'un
+ * fichier, dont le format se choisit dans l'en-tête et le nom est celui que le
+ * projet indique.
+ *
+ * Les fichiers qu'aucune valeur ne produit sont regroupés derrière un séparateur
+ * nommé : ce qui part et ce qui ne part pas se distingue d'un coup d'œil, sans
+ * avoir à ouvrir chaque onglet. L'ordre d'affichage ne touche pas à celui des
+ * sorties : `activeOutputIndex` désigne toujours une place dans `outputs`.
+ */
+function renderOutputTabs(outputs) {
+  const bar = document.getElementById('output-tab-bar');
+  if (!bar) return;
+
+  const declared = schemaDeclaresOutputs();
+  bar.style.display = declared ? 'flex' : 'none';
+  document.body.classList.toggle('outputs-declared', declared);
+  if (!declared) {
+    bar.innerHTML = '';
+    return;
+  }
+
+  bar.innerHTML = '';
+
+  const addTab = (output, index) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'output-tab';
+    if (index === activeOutputIndex) tab.classList.add('active');
+    if (!output.included) tab.classList.add('is-skipped');
+    if (output.pathError) tab.classList.add('is-invalid');
+
+    const label = output.docName ? `${output.docName} · ${output.name}` : output.name;
+    tab.innerHTML = `
+      <span class="output-tab-head">
+        <span class="output-tab-name">${escapeForHtml(label)}</span>
+        <span class="output-tab-format">${escapeForHtml(output.format)}</span>
+      </span>
+      <span class="output-tab-path">${escapeForHtml(output.path || 'chemin fourni par le projet')}</span>
+    `;
+
+    const condition = conditionText(output);
+    tab.title = output.pathError
+      ? `Chemin inexploitable : ${output.pathError}`
+      : (output.included
+        ? `${output.path || 'chemin fourni par le projet'} (${output.format})`
+        : `Non généré : la condition « ${condition} » n'est pas remplie par les valeurs saisies.`);
+
+    tab.addEventListener('click', () => {
+      activeOutputIndex = index;
+      updateLiveOutput();
+      if (typeof updateGraphOutput === 'function' && isGraphMode()) updateGraphOutput();
+    });
+
+    bar.appendChild(tab);
+  };
+
+  outputs.forEach((output, index) => { if (output.included) addTab(output, index); });
+
+  const skipped = outputs.filter(output => !output.included).length;
+  if (skipped > 0) {
+    const divider = document.createElement('span');
+    divider.className = 'output-tab-divider';
+    divider.setAttribute('role', 'separator');
+    divider.textContent = skipped > 1 ? `${skipped} fichiers non générés` : '1 fichier non généré';
+    divider.title = "Ces fichiers ne seront pas écrits : leur condition n'est pas remplie par les valeurs saisies.";
+    bar.appendChild(divider);
+
+    outputs.forEach((output, index) => { if (!output.included) addTab(output, index); });
+  }
+}
+
+/**
+ * Même choix de fichier, en version compacte : le panneau du mode graphique est
+ * étroit, une liste déroulante y tient là où des onglets déborderaient.
+ *
+ * Deux groupes, comme les onglets de la vue formulaire : ce qui sera écrit, et
+ * ce qui ne le sera pas.
+ */
+function renderGraphOutputSelect(outputs) {
+  const select = document.getElementById('graph-output-select');
+  if (!select) return;
+
+  const declared = schemaDeclaresOutputs();
+  select.style.display = declared ? '' : 'none';
+  if (!declared) {
+    select.innerHTML = '';
+    return;
+  }
+
+  select.innerHTML = '';
+
+  const group = (label) => {
+    const element = document.createElement('optgroup');
+    element.label = label;
+    select.appendChild(element);
+    return element;
+  };
+
+  const generated = outputs.some(output => output.included) ? group('Fichiers générés') : null;
+  const skipped = outputs.some(output => !output.included) ? group('Non générés — condition non remplie') : null;
+
+  outputs.forEach((output, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = output.docName ? `${output.docName} · ${output.name}` : output.name;
+    (output.included ? generated : skipped).appendChild(option);
+  });
+  select.value = String(activeOutputIndex);
+
+  if (!select.dataset.bound) {
+    select.dataset.bound = '1';
+    select.addEventListener('change', () => {
+      activeOutputIndex = Number(select.value) || 0;
+      if (typeof updateGraphOutput === 'function') updateGraphOutput();
+    });
+  }
 }
 
 // Refresh code output panel
@@ -2518,8 +2793,17 @@ function updateLiveOutput() {
     tabDataCache[activeTabIndex] = extractFormData();
   }
 
-  const formattedText = generateOutputText();
-  elCodeOutput.textContent = formattedText;
+  lastOutputs = buildOutputs();
+  if (activeOutputIndex >= lastOutputs.length) activeOutputIndex = 0;
+  renderOutputTabs(lastOutputs);
+  updateFormatButtons();
+
+  const active = activeOutput();
+  // Un fichier que rien ne produit n'a pas de contenu à montrer : le panneau
+  // explique pourquoi, au lieu de faire passer le message pour du texte généré.
+  applyOutputNotice('output-notice', 'code-container', active);
+  elCodeOutput.textContent = active ? active.text : '';
+  elCodeOutput.className = `language-${active && active.format === 'hcl' ? 'hcl' : (active ? active.format : 'yaml')}`;
 
   // Highlight syntax using Prism
   Prism.highlightElement(elCodeOutput);
@@ -2545,6 +2829,51 @@ function collectCurrentValues() {
 // que deux personnes sur des onglets différents ne s'écrasent pas.
 function currentDocumentScope() {
   return isMultiDoc ? `tab${activeTabIndex}` : 'main';
+}
+
+/**
+ * Valeurs à conserver dans le dépôt du projet (`state.path`).
+ *
+ * Un schéma multi-documents produit les fichiers de tous ses onglets : les
+ * valeurs de chacun doivent être enregistrées, pas seulement celles de l'onglet
+ * affiché, sinon la réouverture repartirait des valeurs par défaut pour les
+ * autres — et la publication suivante réécrirait leurs fichiers avec.
+ */
+function projectValues() {
+  if (!isMultiDoc) return activeFormData();
+
+  return {
+    $documents: appSchema.map((doc, index) => (
+      index === activeTabIndex ? activeFormData() : (tabDataCache[index] || {})
+    ))
+  };
+}
+
+/**
+ * Verse dans le formulaire les valeurs d'un projet, y compris celles des onglets
+ * qui ne sont pas à l'écran.
+ */
+function applyProjectValues(values) {
+  if (!appSchema || !values || typeof values !== 'object') return;
+
+  if (isMultiDoc && Array.isArray(values.$documents)) {
+    values.$documents.forEach((docValues, index) => {
+      if (docValues && typeof docValues === 'object' && index < tabDataCache.length) {
+        tabDataCache[index] = docValues;
+      }
+    });
+    const active = tabDataCache[activeTabIndex];
+    const activeSchema = appSchema[activeTabIndex].schema;
+    if (active && activeSchema && activeSchema.fields) {
+      populateFormFromData(active, activeSchema.fields);
+    }
+    return;
+  }
+
+  const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
+  if (activeSchema && activeSchema.fields) {
+    populateFormFromData(values, activeSchema.fields);
+  }
 }
 
 /**
@@ -4321,15 +4650,15 @@ async function handleGitCommit() {
     return;
   }
 
-  // Extract content generated from the active view (form or graph)
-  let content = generateOutputText();
+  // Écriture directe dans un dépôt, hors projet : c'est le fichier affiché dans
+  // l'aperçu qui part, à l'emplacement saisi dans cette fenêtre.
+  const outputs = buildOutputs();
+  const active = outputs[activeOutputIndex] || outputs[0] || null;
+  const content = active ? active.text : '';
 
-  // Determine if abstract layer is used
-  const activeSchema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
-  let abstractValues = null;
-  if (activeSchema && activeSchema.outputTemplate) {
-    abstractValues = activeFormData();
-  }
+  // Un fichier issu d'un gabarit ne se relit pas : les valeurs saisies partent
+  // à côté de lui, pour pouvoir rouvrir le formulaire dessus.
+  const abstractValues = (active && active.hasTemplate) ? activeFormData() : null;
 
   setSyncLoading(commitBtn, true, "Commit en cours...");
   showSyncStatus("Préparation, commit et push sur la branche de destination...", "info");

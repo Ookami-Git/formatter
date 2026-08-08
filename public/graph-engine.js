@@ -4227,57 +4227,37 @@ window.addEventListener('graph-data-changed', () => {
   window.FormatterRealtime?.publishDocument();
 });
 
+/**
+ * Aperçu du panneau latéral du mode graphique.
+ *
+ * Même machinerie que la vue formulaire — `buildOutputs()` résout les sorties du
+ * schéma sur les valeurs que porte le graphe — pour que les deux vues ne puissent
+ * pas montrer deux fichiers différents.
+ */
 function updateGraphOutput() {
   if (!graphEngine || !appSchema) return;
 
-  // Temporarily override extractFormData to pull from graph
-  const graphData = graphEngine.toFormData();
+  lastOutputs = buildOutputs();
+  if (activeOutputIndex >= lastOutputs.length) activeOutputIndex = 0;
+  renderOutputTabs(lastOutputs);
+  renderGraphOutputSelect(lastOutputs);
+  updateFormatButtons();
 
-  // Use the existing generateOutputText machinery by temporarily patching
-  // form data extraction — we snapshot graph data and call generateOutputText
-  const schema = isMultiDoc ? appSchema[activeTabIndex].schema : appSchema;
-  if (!schema) return;
-
-  let output = '';
-  try {
-    let formData = graphData;
-
-    // Apply outputTemplate if present
-    if (schema.outputTemplate) {
-      try {
-        formData = transformOutput(formData, schema.outputTemplate);
-      } catch (e) {
-        console.warn('[Graph] Transform error:', e);
-      }
-    }
-
-    const keepEmpty = document.getElementById('chk-keep-empty')?.checked;
-    if (!keepEmpty) {
-      formData = cleanEmptyValues(formData);
-    }
-
-    switch (currentFormat) {
-      case 'json':
-        output = JSON.stringify(formData, null, 2);
-        break;
-      case 'hcl':
-        output = toHCL(formData).trim() || '# Aucun champ configuré';
-        break;
-      case 'yaml':
-      default:
-        output = jsyaml.dump(formData, { indent: 2, noRefs: true, lineWidth: -1 });
-        break;
-    }
-  } catch (e) {
-    output = `# Erreur de génération: ${e.message}`;
-  }
-
+  const active = activeOutput();
   const codeEl = document.getElementById('graph-code-output');
-  if (codeEl) {
-    codeEl.textContent = output;
-    codeEl.className = `language-${currentFormat === 'hcl' ? 'hcl' : currentFormat}`;
-    if (window.Prism) Prism.highlightElement(codeEl);
+  if (!codeEl) return;
+
+  // Même message qu'en vue formulaire : c'est le <pre> qui porte ici le contenu.
+  applyOutputNotice('graph-output-notice', 'graph-code-pre', active);
+
+  if (!active) {
+    codeEl.textContent = '';
+    return;
   }
+
+  codeEl.textContent = active.text;
+  codeEl.className = `language-${active.format === 'hcl' ? 'hcl' : active.format}`;
+  if (window.Prism) Prism.highlightElement(codeEl);
 }
 
 // Initialize when DOM ready (called after app.js loads)

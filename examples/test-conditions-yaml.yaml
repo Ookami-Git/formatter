@@ -1,6 +1,7 @@
 title: "Test Conditions (YAML)"
 description: "Formulaire de test pour valider les champs conditionnés, les chemins relatifs et les conditions chaînées."
-outputFormat: "yaml"
+outputs:
+  - path: "tests/conditions.yaml"
 fields:
   - name: env
     label: "Environnement"

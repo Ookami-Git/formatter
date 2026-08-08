@@ -1,0 +1,158 @@
+title: "Déploiement applicatif — plusieurs fichiers depuis un seul formulaire"
+description: >
+  Un seul formulaire, quatre fichiers : chaque entrée de `outputs` a son chemin, son
+  format et son propre gabarit. Le chemin est interpolable — les fichiers suivent
+  ici le nom de l'application et son environnement — et `when` réserve un fichier
+  à la production.
+
+outputs:
+  # ── 1. Déploiement Kubernetes ──────────────────────────────────────────
+  - id: deployment
+    name: "Deployment"
+    path: "apps/${app_name}/${environment}/deployment.yaml"
+    template:
+      apiVersion: "apps/v1"
+      kind: "Deployment"
+      metadata:
+        name: "${app_name}"
+        labels:
+          app: "${app_name}"
+          env: "${environment}"
+      spec:
+        replicas: "${replicas}"
+        selector:
+          matchLabels:
+            app: "${app_name}"
+        template:
+          metadata:
+            labels:
+              app: "${app_name}"
+          spec:
+            containers:
+              - name: "${app_name}"
+                image: "${image_repository}:${image_tag}"
+                ports:
+                  - containerPort: "${container_port}"
+                resources:
+                  requests:
+                    cpu: "${cpu_request}"
+                    memory: "${memory_request}"
+
+  # ── 2. Service d'exposition ────────────────────────────────────────────
+  - id: service
+    name: "Service"
+    path: "apps/${app_name}/${environment}/service.yaml"
+    template:
+      apiVersion: "v1"
+      kind: "Service"
+      metadata:
+        name: "${app_name}"
+      spec:
+        type: "${expose_publicly ? 'LoadBalancer' : 'ClusterIP'}"
+        selector:
+          app: "${app_name}"
+        ports:
+          - port: "${service_port}"
+            targetPort: "${container_port}"
+            protocol: "TCP"
+
+  # ── 3. Variables Terraform, dans un autre format ───────────────────────
+  - id: terraform
+    name: "Variables Terraform"
+    path: "apps/${app_name}/${environment}/terraform.tfvars"
+    format: "hcl"
+    template:
+      app_name: "${app_name}"
+      environment: "${environment}"
+      replicas: "${replicas}"
+      public_endpoint: "${expose_publicly}"
+
+  # ── 4. Fichier réservé à la production ─────────────────────────────────
+  #      `when` faux : le fichier n'est pas généré, et il est retiré du dépôt
+  #      s'il y avait été écrit auparavant.
+  - id: alerting
+    name: "Règles d'alerte"
+    path: "apps/${app_name}/${environment}/alerts.yaml"
+    when: "environment === 'prod'"
+    keepEmpty: true
+    template:
+      groups:
+        - name: "${app_name}-availability"
+          rules:
+            - alert: "${app_name}HighErrorRate"
+              expr: "rate(http_requests_total{app=\"${app_name}\",status=~\"5..\"}[5m]) > 0.05"
+              for: "5m"
+              labels:
+                severity: "critical"
+              annotations:
+                summary: "Taux d'erreur élevé sur ${app_name}"
+
+fields:
+  - name: app_name
+    label: "Nom de l'application"
+    icon: "fa-solid fa-cube"
+    type: "string"
+    required: true
+    default: "mon-app"
+    description: "Sert de nom de ressource et de répertoire de destination des fichiers."
+    validation:
+      regex: "^[a-z][a-z0-9-]{1,30}$"
+      message: "Minuscules, chiffres et tirets, commençant par une lettre."
+
+  - name: environment
+    label: "Environnement"
+    icon: "fa-solid fa-layer-group"
+    type: "select"
+    default: "staging"
+    options:
+      - value: "staging"
+        label: "Staging / recette"
+      - value: "prod"
+        label: "Production"
+    description: "La production ajoute le fichier de règles d'alerte."
+
+  - name: image_repository
+    label: "Dépôt d'images"
+    type: "string"
+    required: true
+    default: "docker-proxy.example.com/mon-app"
+
+  - name: image_tag
+    label: "Tag de l'image"
+    type: "string"
+    required: true
+    default: "1.0.0"
+
+  - name: replicas
+    label: "Nombre de réplicas"
+    type: "integer"
+    default: 2
+    min: 1
+    max: 20
+
+  - name: container_port
+    label: "Port du conteneur"
+    type: "integer"
+    default: 8080
+
+  - name: service_port
+    label: "Port du service"
+    type: "integer"
+    default: 80
+
+  - name: expose_publicly
+    label: "Exposer publiquement"
+    icon: "fa-solid fa-globe"
+    type: "boolean"
+    default: false
+    description: "Oui : LoadBalancer. Non : ClusterIP, accessible seulement dans le cluster."
+
+  - name: cpu_request
+    label: "CPU demandé"
+    type: "string"
+    default: "100m"
+
+  - name: memory_request
+    label: "Mémoire demandée"
+    type: "string"
+    default: "256Mi"

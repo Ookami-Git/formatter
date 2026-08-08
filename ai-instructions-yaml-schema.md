@@ -6,11 +6,15 @@ Ce document contient les spécifications complètes et les règles de syntaxe po
 
 ## 📌 1. Concepts de base
 
-L'application génère un formulaire dynamique (Interface Utilisateur) à partir d'un schéma YAML, puis produit un document final en sortie (au format YAML, JSON ou HCL/tfvars).
+L'application génère un formulaire dynamique (Interface Utilisateur) à partir d'un schéma YAML, puis produit **un ou plusieurs fichiers** en sortie (au format YAML, JSON ou HCL/tfvars).
 
-Il existe deux modes de fonctionnement :
-1. **Mode Sans Template (Input = Output) :** Le document généré en sortie a exactement la même structure que les valeurs saisies dans le formulaire.
-2. **Mode Avec Template (Structure Découplée) :** La racine du schéma contient une propriété `outputTemplate`. Le document généré est construit en appliquant ce template aux valeurs saisies dans le formulaire, permettant des transformations de données (boucles, conditions, renommages, calculs).
+C'est le schéma qui déclare ce qu'il produit, dans une liste `outputs` : chaque entrée a son chemin de fichier, son format et, si besoin, son propre gabarit de transformation. L'utilisateur n'a donc jamais à indiquer où va le fichier généré.
+
+Il existe deux modes de fonctionnement, choisis sortie par sortie :
+1. **Sans gabarit (Input = Output) :** l'entrée de `outputs` n'a pas de `template` ; le fichier a exactement la même structure que les valeurs saisies dans le formulaire.
+2. **Avec gabarit (Structure Découplée) :** l'entrée porte un `template`. Le fichier est construit en appliquant ce gabarit aux valeurs saisies, permettant des transformations de données (boucles, conditions, renommages, calculs).
+
+> ⛔ `outputTemplate` et `outputFormat` à la racine du schéma sont **obsolètes et ne sont plus lus**. N'en générez jamais : utilisez `outputs`.
 
 ---
 
@@ -22,9 +26,75 @@ Un schéma YAML comporte une structure racine avec les propriétés suivantes :
 | :--- | :--- | :--- |
 | `title` | `string` | **Requis**. Le titre principal affiché en haut du formulaire. |
 | `description` | `string` | Optionnel. Texte explicatif affiché sous le titre (supporte le HTML de base). |
-| `outputFormat` | `string` | Optionnel. Format présélectionné par défaut (`yaml`, `json`, `hcl`). |
-| `outputTemplate` | `object` | Optionnel. Gabarit de transformation (voir Section 4). |
+| `outputs` | `array` | Optionnel mais **recommandé**. Les fichiers produits (voir Section 2.1). Absent : un seul fichier, dont le format et le chemin sont demandés à l'utilisateur. |
 | `fields` | `array` | **Requis**. Liste des champs qui composent le formulaire. |
+
+---
+
+### 2.1 Les fichiers produits (`outputs`)
+
+Chaque élément du tableau `outputs` décrit **un fichier** :
+
+| Propriété | Type | Description |
+| :--- | :--- | :--- |
+| `path` | `string` | Chemin du fichier, relatif à la racine du dépôt. Les répertoires manquants sont créés. **Interpolable** : `apps/${app_name}/${environment}/values.yaml`. Requis dès qu'il y a plus d'une sortie. Jamais absolu, jamais de `..`. |
+| `format` | `string` | Optionnel. `yaml`, `json` ou `hcl`. Par défaut : déduit de l'extension de `path` (`.json` → json, `.tf`/`.tfvars`/`.hcl` → hcl, sinon yaml). |
+| `template` | `object` | Optionnel. Gabarit de transformation (voir Section 4). Absent : les valeurs brutes du formulaire. |
+| `when` | `string` \| `boolean` | Optionnel. Expression JS : le fichier n'est généré que si elle est vraie. Sinon il n'est pas écrit, et il est retiré du dépôt s'il y avait été publié. |
+| `keepEmpty` | `boolean` | Optionnel, `false` par défaut. Conserve les clés dont la valeur est vide dans ce fichier. |
+| `id` | `string` | Optionnel mais recommandé. Clé stable de la sortie (`output-1`, `output-2`… par défaut). |
+| `name` | `string` | Optionnel. Libellé de l'onglet d'aperçu. Par défaut : le nom du fichier. |
+
+```yaml
+title: "Déploiement applicatif"
+
+outputs:
+  # Deux fichiers YAML depuis le même formulaire, chacun avec son gabarit
+  - id: deployment
+    name: "Deployment"
+    path: "apps/${app_name}/${environment}/deployment.yaml"
+    template:
+      apiVersion: "apps/v1"
+      kind: "Deployment"
+      metadata:
+        name: "${app_name}"
+      spec:
+        replicas: "${replicas}"
+
+  # Un troisième fichier, dans un autre format
+  - id: terraform
+    path: "apps/${app_name}/${environment}/terraform.tfvars"
+    format: "hcl"
+    template:
+      app_name: "${app_name}"
+      replicas: "${replicas}"
+
+  # Généré seulement en production
+  - id: alerting
+    path: "apps/${app_name}/${environment}/alerts.yaml"
+    when: "environment === 'prod'"
+    template:
+      groups:
+        - name: "${app_name}-availability"
+
+fields:
+  - name: app_name
+    type: "string"
+    required: true
+    default: "mon-app"
+  - name: environment
+    type: "select"
+    default: "staging"
+    options: ["staging", "prod"]
+  - name: replicas
+    type: "integer"
+    default: 2
+```
+
+**Règles à respecter :**
+*   Deux sorties ne doivent jamais écrire le même `path`.
+*   Un `path` interpolé doit s'appuyer sur des champs `required` ou pourvus d'un `default` : sinon le chemin reste incomplet et rien ne peut être publié.
+*   Les clés reconnues d'une sortie sont exactement celles du tableau ci-dessus. Toute autre clé (`filepath`, `outputTemplate`, `file`…) est signalée comme une erreur.
 
 ---
 
@@ -90,9 +160,9 @@ Chaque élément du tableau `fields` peut avoir les propriétés suivantes :
 
 ---
 
-## 🔄 4. Le Moteur d'Abstraction (`outputTemplate`)
+## 🔄 4. Le Moteur d'Abstraction (`outputs[].template`)
 
-La présence de `outputTemplate` à la racine dissocie le formulaire d'entrée de la sortie générée. Le gabarit est évalué récursivement et supporte les directives suivantes.
+La présence d'un `template` dans une sortie dissocie le formulaire d'entrée du fichier généré. Le gabarit est évalué récursivement et supporte les directives suivantes. Chaque sortie a le sien : deux fichiers peuvent présenter les mêmes valeurs de deux façons différentes.
 
 **Liste exhaustive des directives reconnues par le moteur :** `$repeat`, `$item`, `$key`, `$merge`, `$if`, `$then`, `$else`, `$value`.
 
@@ -128,7 +198,7 @@ Si la condition est fausse et qu'il n'y a pas de `$else`, la clé parente est **
 
 ```yaml
 # Exemple : la clé "backup_config" disparaît si enable_backup est falsy
-outputTemplate:
+template:   # dans une entrée de outputs
   main_config:
     name: "${app_name}"
     backup_config:
@@ -143,7 +213,7 @@ Si la condition est fausse et qu'il n'y a pas de `$else`, l'élément est **reti
 
 ```yaml
 # Exemple : l'élément backup-subnet n'apparaît dans le tableau QUE si add_backup est truthy
-outputTemplate:
+template:   # dans une entrée de outputs
   network_interfaces:
     - network_name: "default-subnet"
       ip_address: "auto"
@@ -187,7 +257,7 @@ Génère une boucle d'objets ou de valeurs.
 
 ```yaml
 # Exemple : Fusionner les Control Planes et les Workers en un seul dictionnaire "vms"
-outputTemplate:
+template:   # dans une entrée de outputs
   vms:
     $merge:
       # Bloc 1 : génère { "cp-0": {...}, "cp-1": {...}, "cp-2": {...} }
@@ -224,7 +294,7 @@ Résout directement une expression et retourne sa valeur brute. Utile pour les c
 *   `$value` (`string`) : Expression à évaluer.
 
 ```yaml
-outputTemplate:
+template:   # dans une entrée de outputs
   computed_total:
     $value: "worker_count * cpu_per_node"
 ```
@@ -240,7 +310,7 @@ Cette section liste les erreurs les plus fréquentes commises lors de la génér
 **❌ INTERDIT — Ceci est invalide en YAML et ne fonctionne pas :**
 ```yaml
 # ERREUR : Deux tableaux assignés à la même clé "vms"
-outputTemplate:
+template:   # dans une entrée de outputs
   vms:
     $repeat: cp_count
     $key: "cp-${_index}"
@@ -255,7 +325,7 @@ outputTemplate:
 
 **✅ CORRECT — Utiliser `$merge` pour combiner plusieurs boucles :**
 ```yaml
-outputTemplate:
+template:   # dans une entrée de outputs
   vms:
     $merge:
       - $repeat: cp_count
@@ -339,12 +409,15 @@ $repeat: "cp_template.quantite"
 
 ## 📑 6. Documents Multiples (Multi-documents YAML)
 
-L'application supporte le partitionnement de configurations complexes en plusieurs onglets (onglets horizontaux dans l'interface).
-Pour ce faire, séparez les documents YAML par un séparateur de document standard `---`.
+Pour produire plusieurs fichiers, préférez **une liste `outputs`** dans un seul document : un seul formulaire, plusieurs fichiers (Section 2.1). C'est la façon recommandée.
+
+Le multi-documents répond à un autre besoin : **plusieurs formulaires séparés**, rendus en onglets horizontaux dans l'interface. Séparez alors les documents YAML par un `---`, et donnez à chacun ses propres `outputs`.
 
 Chaque sous-document doit commencer par un commentaire sous la forme :
 `# formatter_name: Mon Nom d'Onglet`
 Ce commentaire permet de donner un titre personnalisé à l'onglet dans l'interface utilisateur.
+
+Tous les fichiers de tous les documents sont générés et publiés ensemble : les valeurs de chaque onglet sont conservées, même celui qui n'est pas à l'écran.
 
 ---
 
@@ -368,13 +441,16 @@ Ce commentaire permet de donner un titre personnalisé à l'onglet dans l'interf
 
 ## 📝 8. Exemples Complets à Copier-Coller
 
-### Exemple 1 : Schéma SANS `outputTemplate` (Input = Output)
-Le document de sortie correspondra exactement aux champs saisis.
+### Exemple 1 : Sortie SANS gabarit (Input = Output)
+Le fichier généré correspondra exactement aux champs saisis. Son chemin suit le nom du namespace.
 
 ```yaml
 title: "Créateur de Namespace K8s"
 description: "Configurez un namespace Kubernetes standard."
-outputFormat: "yaml"
+
+outputs:
+  - id: namespace
+    path: "namespaces/${environment}/${namespace_name}.yaml"
 
 fields:
   - name: namespace_name
@@ -426,81 +502,84 @@ fields:
 
 ---
 
-### Exemple 2 : Schéma AVEC `outputTemplate` — Toutes les directives
+### Exemple 2 : Sortie AVEC gabarit — Toutes les directives
 
 Cet exemple démontre l'utilisation de **toutes les directives** du moteur : `$repeat`, `$item`, `$key`, `$merge`, `$if`/`$then`/`$else`, et l'interpolation `${...}`.
 
 ```yaml
 title: "Déploiement de Grappe de VM"
 description: "Génère l'infrastructure complète d'un cluster cloud avec CP et Workers fusionnés."
-outputFormat: "yaml"
 
 # ============================================================
-# OUTPUT TEMPLATE (Définit la structure de sortie finale)
+# OUTPUTS (Les fichiers produits, et comment ils sont construits)
 # ============================================================
-outputTemplate:
-  cluster_identifier: "${env_type}-${cluster_name}"
-  creation_metadata:
-    environment: "${env_type}"
-    total_cpu_allocated: "${nodes_count * cpu_per_node}"
+outputs:
+  - id: cluster
+    name: "Grappe de VM"
+    path: "clusters/${env_type}/${cluster_name}.yaml"
+    template:
+        cluster_identifier: "${env_type}-${cluster_name}"
+        creation_metadata:
+          environment: "${env_type}"
+          total_cpu_allocated: "${nodes_count * cpu_per_node}"
 
-  # ── $repeat + $item (sans $key) → produit un TABLEAU ─────────
-  virtual_machines:
-    $repeat: nodes_count
-    $item:
-      hostname: "${env_type}-${cluster_name}-node-${_index + 1}"
-      role: "${_index === 0 ? 'primary-controller' : 'worker-node'}"
-      specs:
-        cpu: "${cpu_per_node}"
-        ram_gb: "${cpu_per_node * 4}"
+        # ── $repeat + $item (sans $key) → produit un TABLEAU ─────────
+        virtual_machines:
+          $repeat: nodes_count
+          $item:
+            hostname: "${env_type}-${cluster_name}-node-${_index + 1}"
+            role: "${_index === 0 ? 'primary-controller' : 'worker-node'}"
+            specs:
+              cpu: "${cpu_per_node}"
+              ram_gb: "${cpu_per_node * 4}"
 
-      # $if dans un tableau : l'élément est retiré si la condition est fausse
-      network_interfaces:
-        - network_name: "default-subnet"
-          ip_address: "auto"
-        - $if: add_backup_network
+            # $if dans un tableau : l'élément est retiré si la condition est fausse
+            network_interfaces:
+              - network_name: "default-subnet"
+                ip_address: "auto"
+              - $if: add_backup_network
+                $then:
+                  network_name: "backup-subnet"
+                  ip_address: "dhcp"
+
+        # ── $repeat + $item + $key → produit un DICTIONNAIRE ─────────
+        system_users:
+          $repeat: nodes_count
+          $key: "user-node-${_index + 1}"
+          $item:
+            username: "admin-node-${_index + 1}"
+            ssh_keys:
+              - "${ssh_key}"
+
+        # ── $merge → fusionne PLUSIEURS boucles en UN SEUL dictionnaire ─
+        all_nodes:
+          $merge:
+            # Bloc 1 : Control Planes
+            - $repeat: cp_count
+              $key: "${env_type}-${cluster_name}-cp-${_index}"
+              $item:
+                role: "controlplane"
+                cpu: "${cpu_per_node}"
+
+            # Bloc 2 : Workers
+            - $repeat: nodes_count
+              $key: "${env_type}-${cluster_name}-wk-${_index}"
+              $item:
+                role: "worker"
+                cpu: "${cpu_per_node}"
+
+        # ── $if/$then/$else en tant que valeur d'une clé ──────────────
+        ssl_config:
+          $if: "env_type === 'prod'"
           $then:
-            network_name: "backup-subnet"
-            ip_address: "dhcp"
+            enabled: true
+            cert_path: "/etc/ssl/certs/${cluster_name}.pem"
+          $else:
+            enabled: false
 
-  # ── $repeat + $item + $key → produit un DICTIONNAIRE ─────────
-  system_users:
-    $repeat: nodes_count
-    $key: "user-node-${_index + 1}"
-    $item:
-      username: "admin-node-${_index + 1}"
-      ssh_keys:
-        - "${ssh_key}"
-
-  # ── $merge → fusionne PLUSIEURS boucles en UN SEUL dictionnaire ─
-  all_nodes:
-    $merge:
-      # Bloc 1 : Control Planes
-      - $repeat: cp_count
-        $key: "${env_type}-${cluster_name}-cp-${_index}"
-        $item:
-          role: "controlplane"
-          cpu: "${cpu_per_node}"
-
-      # Bloc 2 : Workers
-      - $repeat: nodes_count
-        $key: "${env_type}-${cluster_name}-wk-${_index}"
-        $item:
-          role: "worker"
-          cpu: "${cpu_per_node}"
-
-  # ── $if/$then/$else en tant que valeur d'une clé ──────────────
-  ssl_config:
-    $if: "env_type === 'prod'"
-    $then:
-      enabled: true
-      cert_path: "/etc/ssl/certs/${cluster_name}.pem"
-    $else:
-      enabled: false
-
-# ============================================================
-# FIELDS (Définit les éléments du formulaire saisis par l'utilisateur)
-# ============================================================
+      # ============================================================
+      # FIELDS (Définit les éléments du formulaire saisis par l'utilisateur)
+      # ============================================================
 fields:
   - name: cluster_name
     label: "Nom du cluster"
@@ -548,13 +627,68 @@ fields:
 
 ---
 
-### Exemple 3 : Schéma Multi-documents (Séparé par `---`)
-Permet de générer plusieurs fichiers / onglets indépendants avec un seul formulaire par onglet.
+### Exemple 3 : Plusieurs fichiers depuis UN SEUL formulaire
+
+Deux fichiers, deux gabarits, un seul formulaire. C'est la façon recommandée de produire plusieurs fichiers.
+
+```yaml
+title: "Déploiement de l'Application"
+
+outputs:
+  - id: deployment
+    path: "k8s/${app_name}/deployment.yaml"
+    template:
+      apiVersion: "apps/v1"
+      kind: "Deployment"
+      metadata:
+        name: "${app_name}"
+      spec:
+        replicas: "${replicas}"
+
+  - id: service
+    path: "k8s/${app_name}/service.yaml"
+    template:
+      apiVersion: "v1"
+      kind: "Service"
+      metadata:
+        name: "${app_name}"
+      spec:
+        ports:
+          - port: "${service_port}"
+            targetPort: "${target_port}"
+
+fields:
+  - name: app_name
+    label: "Nom de l'Application"
+    type: "string"
+    default: "web-server"
+    required: true
+  - name: replicas
+    label: "Nombre de réplicas"
+    type: "integer"
+    default: 3
+  - name: service_port
+    label: "Port du Service"
+    type: "integer"
+    default: 80
+  - name: target_port
+    label: "Port du Conteneur cible"
+    type: "integer"
+    default: 8080
+```
+
+---
+
+### Exemple 4 : Schéma Multi-documents (Séparé par `---`)
+
+À réserver au cas où l'on veut **plusieurs formulaires séparés** (un par onglet). Chaque document déclare ses propres fichiers.
 
 ```yaml
 # formatter_name: Service Kubernetes Deployment
 title: "Déploiement de l'Application"
-outputFormat: "yaml"
+outputs:
+  - id: deployment
+    path: "k8s/deployment.yaml"
 fields:
   - name: app_name
     label: "Nom de l'Application"
@@ -568,7 +702,9 @@ fields:
 ---
 # formatter_name: Service Kubernetes Routeur
 title: "Service d'exposition (LoadBalancer)"
-outputFormat: "yaml"
+outputs:
+  - id: service
+    path: "k8s/service.yaml"
 fields:
   - name: service_port
     label: "Port du Service"

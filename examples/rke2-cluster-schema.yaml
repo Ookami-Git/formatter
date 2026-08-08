@@ -3,7 +3,6 @@ description: >
   Schéma de génération de configuration complète d'un cluster RKE2 sur infrastructure Outscale.
   Produit un dictionnaire JSON unifié : clés globales, labels, load-balancer et objet `vms`
   contenant Control Planes et Workers, nommés dynamiquement selon l'environnement.
-outputFormat: "json"
 
 # ============================================================
 # OUTPUT TEMPLATE — Structure JSON cible dissociée du formulaire
@@ -21,119 +20,126 @@ outputFormat: "json"
 #   $_index → index 0-based de l'itération courante
 #   $_count → nombre total d'itérations
 
-outputTemplate:
-  # ── Clés de base ──────────────────────────────────────────
-  cni_plugin:           "${cni_plugin}"
-  image_name:           "${image_name}"
-  environment_type:     "${environnement}"
-  kubernetes_version:   "${rke2_version}"
-  region:               "${region}"
-  system_default_registry: "docker-proxy.docapost.tech"
+outputs:
+  - id: cluster
+    name: "Cluster RKE2"
+    # Le chemin dépend des valeurs saisies : le fichier suit l'environnement et
+    # la région choisis dans le formulaire.
+    path: "clusters/${environnement}/${region}/cluster.json"
+    format: "json"
+    template:
+        # ── Clés de base ──────────────────────────────────────────
+        cni_plugin:           "${cni_plugin}"
+        image_name:           "${image_name}"
+        environment_type:     "${environnement}"
+        kubernetes_version:   "${rke2_version}"
+        region:               "${region}"
+        system_default_registry: "docker-proxy.docapost.tech"
 
-  # ── AZ du Load Balancer (tableau sélectionné par l'utilisateur) ─
-  az_lb_tools: "${lb_tools_az}"
+        # ── AZ du Load Balancer (tableau sélectionné par l'utilisateur) ─
+        az_lb_tools: "${lb_tools_az}"
 
-  # ── Labels RKE2 globaux (fixes) ───────────────────────────
-  labels_rke2:
-    "kubernetes.docaposte/bu":          "bu"
-    "kubernetes.docaposte/dsi-managed": true
-    "kubernetes.docaposte/maintainer":  "equipe-sre"
+        # ── Labels RKE2 globaux (fixes) ───────────────────────────
+        labels_rke2:
+          "kubernetes.docaposte/bu":          "bu"
+          "kubernetes.docaposte/dsi-managed": true
+          "kubernetes.docaposte/maintainer":  "equipe-sre"
 
-  # ── Configuration du Load Balancer ───────────────────────
-  load_balancer_config:
-    az: "${lb_tools_az}"
-    rules:
-      - protocol:            "tcp"
-        load_balancer_port:  80
-        backend_port:        80
-        ip_ranges:
-          - "0.0.0.0/0"
-      - protocol:            "tcp"
-        load_balancer_port:  443
-        backend_port:        443
-        ip_ranges:
-          - "0.0.0.0/0"
+        # ── Configuration du Load Balancer ───────────────────────
+        load_balancer_config:
+          az: "${lb_tools_az}"
+          rules:
+            - protocol:            "tcp"
+              load_balancer_port:  80
+              backend_port:        80
+              ip_ranges:
+                - "0.0.0.0/0"
+            - protocol:            "tcp"
+              load_balancer_port:  443
+              backend_port:        443
+              ip_ranges:
+                - "0.0.0.0/0"
 
-  # ── Dictionnaire unique des VMs (CP + Workers fusionnés) ──
-  #
-  # On utilise $merge pour combiner deux boucles $repeat ($key) dans
-  # un seul objet plat. Chaque bloc génère un dict { clé: config_vm }.
-  #
-  # Nommage des clés :
-  #   CP  → ${prefix}u6-${nom_projet}-cp-${_index}   ex: su6-projectname-cp-0
-  #   WK  → ${prefix}u6-${nom_projet}-wk-${_index}   ex: su6-projectname-wk-0
-  #   prefix = "p" si prod, sinon "s"
-  #
-  # vm_type = tinav${cpu_generation}.c${cpu_qty}r${ram_qty}p${performance}
-  vms:
-    $merge:
-      # ── Boucle Control Planes ──────────────────────────────
-      - $repeat: "cp_template.quantite"
-        $key:    "${environnement === 'prod' ? 'p' : 's'}u6-${nom_projet}-cp-${_index}"
-        $item:
-          vm_type:  "tinav${cp_template.cpu_generation}.c${cp_template.cpu_qty}r${cp_template.ram_qty}p${cp_template.performance}"
-          role:     "controlplane,etcd"
-          # Subnet fixé sur l'AZ "a" pour tous les Control Planes
-          subnet_name: "subnet-${nom_projet}-${environnement}-a"
-          add_volumes:
-            b:
-              block_device_mapping: true
-              iops:  3600
-              size:  "${cp_template.volume_rancher.size}"
-              type:  "${cp_template.volume_rancher.type}"
-          vgs:
-            vg02:
-              pvs:
-                - "b"
-              lvs:
-                rancher:
-                  fstype:     "xfs"
-                  size:       "${cp_template.volume_rancher.size}"
-                  mountpoint: "/var/lib/rancher"
-          labels_rke2: {}
+        # ── Dictionnaire unique des VMs (CP + Workers fusionnés) ──
+        #
+        # On utilise $merge pour combiner deux boucles $repeat ($key) dans
+        # un seul objet plat. Chaque bloc génère un dict { clé: config_vm }.
+        #
+        # Nommage des clés :
+        #   CP  → ${prefix}u6-${nom_projet}-cp-${_index}   ex: su6-projectname-cp-0
+        #   WK  → ${prefix}u6-${nom_projet}-wk-${_index}   ex: su6-projectname-wk-0
+        #   prefix = "p" si prod, sinon "s"
+        #
+        # vm_type = tinav${cpu_generation}.c${cpu_qty}r${ram_qty}p${performance}
+        vms:
+          $merge:
+            # ── Boucle Control Planes ──────────────────────────────
+            - $repeat: "cp_template.quantite"
+              $key:    "${environnement === 'prod' ? 'p' : 's'}u6-${nom_projet}-cp-${_index}"
+              $item:
+                vm_type:  "tinav${cp_template.cpu_generation}.c${cp_template.cpu_qty}r${cp_template.ram_qty}p${cp_template.performance}"
+                role:     "controlplane,etcd"
+                # Subnet fixé sur l'AZ "a" pour tous les Control Planes
+                subnet_name: "subnet-${nom_projet}-${environnement}-a"
+                add_volumes:
+                  b:
+                    block_device_mapping: true
+                    iops:  3600
+                    size:  "${cp_template.volume_rancher.size}"
+                    type:  "${cp_template.volume_rancher.type}"
+                vgs:
+                  vg02:
+                    pvs:
+                      - "b"
+                    lvs:
+                      rancher:
+                        fstype:     "xfs"
+                        size:       "${cp_template.volume_rancher.size}"
+                        mountpoint: "/var/lib/rancher"
+                labels_rke2: {}
 
-      # ── Boucle Workers ────────────────────────────────────
-      - $repeat: "worker_template.quantite"
-        $key:    "${environnement === 'prod' ? 'p' : 's'}u6-${nom_projet}-wk-${_index}"
-        $item:
-          vm_type:  "tinav${worker_template.cpu_generation}.c${worker_template.cpu_qty}r${worker_template.ram_qty}p${worker_template.performance}"
-          role:     "worker"
-          # Round-Robin sur les AZs cochées : lb_tools_az[_index % lb_tools_az.length]
-          subnet_name: "subnet-${nom_projet}-${environnement}-${lb_tools_az[_index % lb_tools_az.length]}"
-          add_volumes:
-            b:
-              block_device_mapping: true
-              size: "${worker_template.volume_rancher.size}"
-              type: "${worker_template.volume_rancher.type}"
-            # Volume de données : inclus uniquement si enabled = true
-            c:
-              $if:  "worker_template.volume_data.enabled"
-              $then:
-                block_device_mapping: true
-                size: "${worker_template.volume_data.size}"
-                type: "${worker_template.volume_data.type}"
-          vgs:
-            vg02:
-              pvs:
-                - "b"
-              lvs:
-                rancher:
-                  fstype:     "xfs"
-                  size:       "${worker_template.volume_rancher.size}"
-                  mountpoint: "/var/lib/rancher"
-                # LV data : inclus uniquement si le volume de données est activé
-                data:
-                  $if:  "worker_template.volume_data.enabled"
-                  $then:
-                    fstype:     "xfs"
-                    size:       "${worker_template.volume_data.size}"
-                    mountpoint: "/data"
-          labels_rke2:
-            "topology.bsu.csi.outscale.com/zone": "${region}${lb_tools_az[_index % lb_tools_az.length]}"
+            # ── Boucle Workers ────────────────────────────────────
+            - $repeat: "worker_template.quantite"
+              $key:    "${environnement === 'prod' ? 'p' : 's'}u6-${nom_projet}-wk-${_index}"
+              $item:
+                vm_type:  "tinav${worker_template.cpu_generation}.c${worker_template.cpu_qty}r${worker_template.ram_qty}p${worker_template.performance}"
+                role:     "worker"
+                # Round-Robin sur les AZs cochées : lb_tools_az[_index % lb_tools_az.length]
+                subnet_name: "subnet-${nom_projet}-${environnement}-${lb_tools_az[_index % lb_tools_az.length]}"
+                add_volumes:
+                  b:
+                    block_device_mapping: true
+                    size: "${worker_template.volume_rancher.size}"
+                    type: "${worker_template.volume_rancher.type}"
+                  # Volume de données : inclus uniquement si enabled = true
+                  c:
+                    $if:  "worker_template.volume_data.enabled"
+                    $then:
+                      block_device_mapping: true
+                      size: "${worker_template.volume_data.size}"
+                      type: "${worker_template.volume_data.type}"
+                vgs:
+                  vg02:
+                    pvs:
+                      - "b"
+                    lvs:
+                      rancher:
+                        fstype:     "xfs"
+                        size:       "${worker_template.volume_rancher.size}"
+                        mountpoint: "/var/lib/rancher"
+                      # LV data : inclus uniquement si le volume de données est activé
+                      data:
+                        $if:  "worker_template.volume_data.enabled"
+                        $then:
+                          fstype:     "xfs"
+                          size:       "${worker_template.volume_data.size}"
+                          mountpoint: "/data"
+                labels_rke2:
+                  "topology.bsu.csi.outscale.com/zone": "${region}${lb_tools_az[_index % lb_tools_az.length]}"
 
-# ============================================================
-# FIELDS — Définition des champs du formulaire
-# ============================================================
+      # ============================================================
+      # FIELDS — Définition des champs du formulaire
+      # ============================================================
 fields:
   # ── Identifiants de base ──────────────────────────────────
   - name: nom_projet

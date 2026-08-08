@@ -1,23 +1,32 @@
-title: "Schéma avec gabarit erroné"
-description: "Démonstration des erreurs de syntaxe et de structure dans outputTemplate"
-outputFormat: "yaml"
+title: "Schéma avec sorties erronées"
+description: "Démonstration des erreurs de syntaxe et de structure signalées dans outputs"
 
-outputTemplate:
-  # Erreur 1: Accolade non fermée dans la chaîne
-  cluster_name: "${env}-${project_name"
-  # Erreur 2: Expression JS invalide
-  cpu: "${worker_count *}"
-  # Erreur 3: Directive inconnue
-  unknown:
-    $repeate: 3
-    $item:
-      name: "test"
-  # Erreur 4: Directive $repeat sans $item
-  broken_loop:
-    $repeat: worker_count
-  # Erreur 5: Directive $if sans $then
-  broken_conditional:
-    $if: "env === 'prod'"
+outputs:
+  # Erreur 1: clé inconnue dans une sortie (filepath au lieu de path)
+  - id: premiere
+    filepath: "infra/cluster.yaml"
+    format: "toml"                      # Erreur 2: format inconnu
+    when: "env ==="                      # Erreur 3: expression JS invalide
+    template:
+      # Erreur 4: Accolade non fermée dans la chaîne
+      cluster_name: "${env}-${project_name"
+      # Erreur 5: Expression JS invalide
+      cpu: "${worker_count *}"
+      # Erreur 6: Directive inconnue
+      unknown:
+        $repeate: 3
+        $item:
+          name: "test"
+      # Erreur 7: Directive $repeat sans $item
+      broken_loop:
+        $repeat: worker_count
+      # Erreur 8: Directive $if sans $then
+      broken_conditional:
+        $if: "env === 'prod'"
+
+  # Erreur 9: identifiant déjà utilisé, et chemin remontant hors du dépôt
+  - id: premiere
+    path: "../ailleurs/cluster.yaml"
 
 fields:
   - name: project_name

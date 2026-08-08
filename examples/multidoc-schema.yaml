@@ -1,6 +1,9 @@
 # formatter_name: Service Frontend
 title: "Paramètres Frontend"
-outputFormat: "yaml"
+# Chaque document d'un schéma multi-documents déclare ses propres fichiers.
+outputs:
+  - id: frontend
+    path: "k8s/frontend/values.yaml"
 fields:
   - name: replicaCount
     label: "Nombre d'instances"
@@ -13,7 +16,9 @@ fields:
 ---
 # formatter_name: Service API Backend
 title: "Configuration Backend API"
-outputFormat: "json"
+outputs:
+  - id: backend
+    path: "k8s/backend/config.json"
 fields:
   - name: dbUrl
     label: "URL Base de Données"
@@ -27,7 +32,9 @@ fields:
 ---
 # Ce document n'a pas de nom spécifié, donc il prendra le nom par défaut incrémenté
 title: "Service Cache Redis"
-outputFormat: "yaml"
+outputs:
+  - id: redis
+    path: "k8s/redis/values.yaml"
 fields:
   - name: clusterMode
     label: "Mode Cluster"

@@ -582,21 +582,31 @@
           <input type="text" id="setup-ref" class="form-control" placeholder="main">
         </div>
 
-        <label class="form-label required" for="setup-output" style="margin-top: 10px;">Fichier à générer</label>
-        <input type="text" id="setup-output" class="form-control" placeholder="envs/prod/values.yaml">
-        <p class="projects-hint">Chemin relatif à la racine du dépôt.</p>
+        <!-- Fichiers imposés par le schéma : rendus en lecture seule par
+             projects.js, qui masque alors la saisie manuelle ci-dessous. -->
+        <div id="setup-outputs-declared" style="display: none; margin-top: 10px;"></div>
 
-        <label class="form-label" for="setup-format" style="margin-top: 10px;">Format</label>
-        <select id="setup-format" class="form-control">
-          <option value="">Déduit de l'extension</option>
-          <option value="yaml">YAML</option>
-          <option value="json">JSON</option>
-          <option value="hcl">HCL / tfvars</option>
-        </select>
-        <p class="projects-hint">
-          Le sort des valeurs vides se règle sur l'aperçu, à côté du fichier généré : c'est ce qui y est coché
-          qui est enregistré ici.
-        </p>
+        <!-- Schéma qui ne déclare aucune sortie : le fichier est demandé ici. -->
+        <div id="setup-output-group" style="margin-top: 10px;">
+          <label class="form-label required" for="setup-output">Fichier à générer</label>
+          <input type="text" id="setup-output" class="form-control" placeholder="envs/prod/values.yaml">
+          <p class="projects-hint">
+            Chemin relatif à la racine du dépôt. Un schéma peut déclarer lui-même ses fichiers
+            (<code>outputs</code>) : cette question ne se pose alors plus.
+          </p>
+
+          <label class="form-label" for="setup-format" style="margin-top: 10px;">Format</label>
+          <select id="setup-format" class="form-control">
+            <option value="">Déduit de l'extension</option>
+            <option value="yaml">YAML</option>
+            <option value="json">JSON</option>
+            <option value="hcl">HCL / tfvars</option>
+          </select>
+          <p class="projects-hint">
+            Le sort des valeurs vides se règle sur l'aperçu, à côté du fichier généré : c'est ce qui y est coché
+            qui est enregistré ici.
+          </p>
+        </div>
 
         <div id="project-setup-status" class="projects-status" style="display: none;"></div>
 
@@ -677,8 +687,16 @@
             </button>
           </div>
         </div>
+        <!-- Un onglet par fichier déclaré par le schéma (outputs). Masqué quand
+             le schéma n'en déclare aucun : il n'y a alors qu'un fichier. -->
+        <div id="output-tab-bar" class="output-tab-bar" style="display: none;"
+          role="tablist" aria-label="Fichiers générés"></div>
         <div class="panel-body code-viewer-body">
-          <div class="code-container">
+          <!-- Ce que l'aperçu dit quand le fichier affiché ne partira pas :
+               pourquoi, et ce que cela change à la publication. Rempli par
+               applyOutputNotice() (app.js), masqué le reste du temps. -->
+          <div id="output-notice" class="output-notice" style="display: none;" role="status"></div>
+          <div class="code-container" id="code-container">
             <pre
               class="line-numbers"><code id="code-output" class="language-yaml"># Les données du formulaire s'afficheront ici en direct...</code></pre>
           </div>
@@ -775,6 +793,10 @@
           <div class="graph-output-header">
             <h3>Aperçu du fichier</h3>
             <div class="graph-output-actions">
+              <!-- Choix du fichier généré, en version compacte : le panneau est
+                   étroit, des onglets y déborderaient. -->
+              <select id="graph-output-select" class="graph-output-select" style="display: none;"
+                title="Fichier généré" aria-label="Fichier généré"></select>
               <div class="format-toggle graph-output-format-toggle" role="group" aria-label="Format de sortie">
                 <button class="toggle-btn" data-format="yaml" id="graph-format-yaml">YAML</button>
                 <button class="toggle-btn" data-format="json" id="graph-format-json">JSON</button>
@@ -797,7 +819,11 @@
             </div>
           </div>
           <div class="graph-output-body">
-            <pre><code id="graph-code-output" class="language-yaml"># Les données s'afficheront ici...</code></pre>
+            <!-- Même message que dans la vue formulaire, au même endroit
+                 relatif : les deux vues expliquent un fichier non généré de la
+                 même façon. -->
+            <div id="graph-output-notice" class="output-notice" style="display: none;" role="status"></div>
+            <pre id="graph-code-pre"><code id="graph-code-output" class="language-yaml"># Les données s'afficheront ici...</code></pre>
           </div>
           <!-- Mêmes commandes de sortie que dans la vue formulaire, au même
                endroit relatif : une seule des deux vues est à l'écran. -->
@@ -918,6 +944,8 @@
 
   <!-- Moteur d'abstraction Input → Output -->
   <script src="/lib/transform-engine.js"></script>
+  <!-- Sorties déclarées par le schéma (outputs) : chemins, formats, gabarits -->
+  <script src="/lib/output-resolver.js"></script>
   <script src="/field-constraints.js"></script>
   <!-- Routeur d'URL : une vraie adresse par écran, liens partageables -->
   <script src="/app-router.js"></script>
