@@ -182,20 +182,22 @@ document.addEventListener('DOMContentLoaded', () => {
   elBtnRefresh.addEventListener('click', async () => {
     const projectOpen = !!(window.FormatterProjects && FormatterProjects.isOpen());
     // Le dépôt du schéma est cloné une fois côté serveur et le projet impose le
-    // même à tout le monde : recharger sert le salon entier, et le formulaire
-    // repart des valeurs par défaut chez chacun. Celui qui clique doit le savoir
-    // avant, il n'agit pas que pour lui.
+    // même à tout le monde : recharger sert le salon entier, et le formulaire est
+    // reconstruit chez chacun. La saisie est conservée, mais un champ que le
+    // nouveau schéma ne déclare plus emporte sa valeur : celui qui clique doit le
+    // savoir avant, il n'agit pas que pour lui.
     const shared = projectOpen
       && !!(window.FormatterRealtime && FormatterRealtime.isConnected());
     // Seul dans le salon, l'avertissement ne parle que de soi : il n'y a pas
-    // d'autre formulaire à réinitialiser.
+    // d'autre formulaire à reconstruire.
     const others = shared ? FormatterRealtime.otherParticipants() : 0;
 
     const warning = others > 0
-      ? "Attention : Recharger le schéma va réinitialiser le formulaire — le vôtre et celui des "
-        + `${others} autre(s) participant(s) — et les modifications non publiées seront perdues. `
-        + "Voulez-vous continuer ?"
-      : "Attention : Recharger le schéma va réinitialiser le formulaire et vous perdrez vos modifications actuelles. Voulez-vous continuer ?";
+      ? "Recharger le schéma va reconstruire le formulaire — le vôtre et celui des "
+        + `${others} autre(s) participant(s) — sur la structure de son dépôt. Vos valeurs sont `
+        + "conservées, sauf celles dont le champ a disparu du schéma. Voulez-vous continuer ?"
+      : "Recharger le schéma va reconstruire le formulaire sur la structure de son dépôt. Vos "
+        + "valeurs sont conservées, sauf celles dont le champ a disparu du schéma. Voulez-vous continuer ?";
     if (!confirm(warning)) return;
 
     branchesLoaded = false; // Reset branches cache on manual refresh
@@ -204,7 +206,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Un projet ouvert impose son schéma : le rechargement doit le respecter,
     // alors que l'adresse ne désigne plus de schéma.
     const override = projectOpen ? FormatterProjects.schemaOverride() : null;
-    const reloaded = await loadConfig(true, override);
+    const reloaded = await reloadSchemaKeepingValues(override);
 
     // Les autres participants travaillent encore sur l'ancienne structure : sans
     // cette annonce, ils n'avaient que le rafraîchissement de leur page pour s'en
@@ -234,11 +236,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Même schéma, autre branche : sa structure peut différer, mais la saisie garde
+  // son sens et n'a pas à être refaite.
   elSelectGitBranch.addEventListener('change', () => {
     const selectedBranch = elSelectGitBranch.value;
     if (selectedBranch) {
       localStorage.setItem(schemaBranchKey(activeConfigId), selectedBranch);
-      loadConfig(true);
+      reloadSchemaKeepingValues();
     }
   });
 
@@ -2832,26 +2836,87 @@ function currentDocumentScope() {
 }
 
 /**
- * Valeurs à conserver dans le dépôt du projet (`state.path`).
+ * Valeurs de tous les documents, et non du seul onglet affiché.
  *
- * Un schéma multi-documents produit les fichiers de tous ses onglets : les
- * valeurs de chacun doivent être enregistrées, pas seulement celles de l'onglet
- * affiché, sinon la réouverture repartirait des valeurs par défaut pour les
- * autres — et la publication suivante réécrirait leurs fichiers avec.
+ * Un schéma multi-documents produit les fichiers de chacun de ses onglets : ceux
+ * qui ne sont pas à l'écran sont lus dans leur cache, la vue active étant la
+ * seule à porter des valeurs plus récentes que lui.
+ *
+ * @param {boolean} ignoreConditions Reprendre aussi ce qu'une condition masque.
  */
-function projectValues() {
-  if (!isMultiDoc) return activeFormData();
+function allDocumentsValues(ignoreConditions = false) {
+  if (!isMultiDoc) return activeFormData(ignoreConditions);
 
   return {
     $documents: appSchema.map((doc, index) => (
-      index === activeTabIndex ? activeFormData() : (tabDataCache[index] || {})
+      index === activeTabIndex ? activeFormData(ignoreConditions) : (tabDataCache[index] || {})
     ))
   };
 }
 
 /**
- * Verse dans le formulaire les valeurs d'un projet, y compris celles des onglets
- * qui ne sont pas à l'écran.
+ * Valeurs à conserver dans le dépôt du projet (`state.path`).
+ *
+ * Tous les documents, sinon la réouverture repartirait des valeurs par défaut
+ * pour les onglets absents — et la publication suivante réécrirait leurs fichiers
+ * avec. Ce qu'une condition masque n'est pas enregistré : le fichier du dépôt ne
+ * décrit que ce qui est réellement demandé.
+ */
+function projectValues() {
+  return allDocumentsValues();
+}
+
+/**
+ * Ce que le formulaire porte à cet instant, pour le retrouver après une
+ * reconstruction.
+ *
+ * Les conditions sont ignorées à dessein, contrairement à `projectValues()` :
+ * rien n'est enregistré ici, et une valeur masquée doit être là si la condition
+ * se rouvre — c'est déjà le contrat du brouillon partagé.
+ */
+function snapshotValues() {
+  return appSchema ? allDocumentsValues(true) : null;
+}
+
+/**
+ * Recharge le schéma depuis son dépôt sans effacer la saisie.
+ *
+ * Recharger sert à suivre une structure qui a changé — champ ajouté, renommé,
+ * retiré — et non à repartir de zéro : le formulaire est reconstruit sur le
+ * nouveau schéma, puis les valeurs d'avant y sont reversées. Ce qui n'a plus de
+ * champ ne revient pas, ce qui est neuf prend sa valeur par défaut.
+ *
+ * Ce sont bien les valeurs de l'écran qui sont reprises, et non celles
+ * enregistrées dans le projet : la saisie en cours est plus récente qu'elles, et
+ * il n'y a le plus souvent rien d'enregistré avant la première publication.
+ *
+ * @param {{configId?: string, branch?: string}|null} override Schéma imposé par
+ *        un projet ouvert, l'adresse ne le désignant plus.
+ * @param {boolean} forceRefresh Rafraîchir la source du schéma côté serveur. Faux
+ *        pour un participant averti d'un rechargement : il a déjà eu lieu.
+ * @returns {Promise<boolean>} Vrai quand le formulaire a bien été reconstruit.
+ */
+async function reloadSchemaKeepingValues(override = null, forceRefresh = true) {
+  const kept = snapshotValues();
+  // Une saisie non publiée le reste : la reconstruction ne la publie pas, et
+  // `loadConfig` remet le formulaire à propre en repartant du schéma.
+  const wasDirty = hasUnsavedChanges;
+
+  const reloaded = await loadConfig(forceRefresh, override);
+  if (!reloaded || !kept) return reloaded;
+
+  applyProjectValues(kept);
+  updateLiveOutput();
+  refreshGraphIfActive();
+  if (wasDirty) markConfigDirty();
+
+  return reloaded;
+}
+
+/**
+ * Verse dans le formulaire un jeu de valeurs, y compris celles des onglets qui ne
+ * sont pas à l'écran : à l'ouverture d'un projet, et après toute reconstruction du
+ * formulaire (`reloadSchemaKeepingValues()`). Réciproque de `allDocumentsValues()`.
  */
 function applyProjectValues(values) {
   if (!appSchema || !values || typeof values !== 'object') return;

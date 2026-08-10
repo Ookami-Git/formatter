@@ -516,7 +516,7 @@ window.FormatterRealtime = (function () {
 
     // Le salon jette son brouillon sur cette annonce : la référence locale part
     // avec lui, sinon un document reconstruit à l'identique — schéma inchangé,
-    // valeurs revenues à leurs défauts — ne serait jamais republié et le salon
+    // valeurs reversées dans le formulaire — ne serait jamais republié et le salon
     // resterait vide pour le prochain arrivant.
     abandonPendingDocument();
 
@@ -910,11 +910,19 @@ window.FormatterRealtime = (function () {
       // Un brouillon est déjà en cours dans le salon : il fait foi sur les
       // valeurs relues depuis la branche, sinon le premier changement de qui
       // que ce soit écraserait le travail non publié des autres.
+      //
+      // Ce flux se rouvre tout seul (veille, coupure réseau, redémarrage du
+      // serveur) et le salon resert alors le même brouillon. L'écran qui le
+      // porte déjà n'a rien à en faire : le réappliquer ne changerait rien et
+      // l'annonce de restauration ne décrirait aucune restauration.
       const scope = currentScope();
       const draft = (data.documents || []).find(entry => (entry.scope || 'main') === scope);
       if (draft && draft.values) {
         state.revision = draft.revision || 0;
-        applyRemoteDocument({ ...draft, restored: true });
+        const incoming = JSON.stringify(draft.values);
+        const local = collectDocument();
+        if (local && JSON.stringify(local) === incoming) state.lastDocument = incoming;
+        else applyRemoteDocument({ ...draft, restored: true });
       }
     });
 

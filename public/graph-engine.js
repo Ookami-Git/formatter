@@ -3313,7 +3313,7 @@ class GraphEngine {
         }
         const val = extractFieldValue(formGroup, subField);
         if (isComplexField(subField)) {
-          this.replaceComplexChildrenFromDrawer(node, subField, val);
+          this.syncComplexChildrenFromDrawer(node, subField, val);
         } else if (val !== undefined) {
           node.values[subField.name] = val;
         }
@@ -3361,31 +3361,19 @@ class GraphEngine {
   }
 
   /**
-   * Complex fields are represented by child graph nodes. Rebuild only the
-   * changed field from the recursive form value produced by the drawer.
+   * Reporte sur les cartes enfants un champ complexe édité dans le tiroir.
+   *
+   * Le tiroir rend la valeur entière du champ, y compris ce qui n'a pas bougé.
+   * Elle était appliquée en supprimant toutes les cartes de ce champ pour les
+   * réimporter : ajouter une entrée à une collection imbriquée renvoyait donc
+   * les autres à leur place d'origine. La réconciliation (`reconcileField`) ne
+   * touche qu'aux cartes dont la valeur diffère, et pose la nouvelle comme
+   * l'aurait fait un ajout depuis le graphe.
    */
-  replaceComplexChildrenFromDrawer(parentNode, field, value) {
+  syncComplexChildrenFromDrawer(parentNode, field, value) {
     const currentValue = this.getComplexFieldValue(parentNode, field);
     if (JSON.stringify(currentValue) === JSON.stringify(value)) return;
-
-    [...parentNode.childIds]
-      .map(childId => this.nodes.get(childId))
-      .filter(child => child?.field.name === field.name)
-      .forEach(child => this.removeNodeTreeImmediately(child.id));
-
-    const parentLeft = parseFloat(parentNode.el?.style.left) || 0;
-    const parentTop = parseFloat(parentNode.el?.style.top) || 0;
-    const addChild = (instanceKey, childValue, index) => {
-      this.importNode(field, instanceKey, childValue, parentNode.id, parentLeft + 280, parentTop + index * 180);
-    };
-
-    if (field.dynamicKeys && value && typeof value === 'object' && !Array.isArray(value)) {
-      Object.entries(value).forEach(([key, childValue], index) => addChild(key, childValue, index));
-    } else if (field.type === 'array' && field.itemType === 'object' && Array.isArray(value)) {
-      value.forEach((childValue, index) => addChild(`${field.name}${index + 1}`, childValue, index));
-    } else if (field.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) {
-      addChild(field.name, value, 0);
-    }
+    this.reconcileField(parentNode.id, field, value);
   }
 
   closeDrawer() {
@@ -3882,41 +3870,366 @@ class GraphEngine {
     return null;
   }
 
+  /* ---------------------------------------------------------------- *
+   * Réconciliation d'un document distant
+   *
+   * Un document reçu d'un autre participant décrit le même graphe, pas un
+   * graphe neuf. `fromFormData` le reconstruisait pourtant de zéro : toutes les
+   * cartes étaient détruites puis réimportées sur une grille calculée, et les
+   * positions — qui n'existent que dans le DOM — étaient perdues. Ajouter un
+   * élément quelque part remettait donc en place le plan de travail de tout le
+   * monde.
+   *
+   * Les méthodes qui suivent apparient plutôt chaque élément décrit à la carte
+   * qui le porte déjà. Ce qui survit ne bouge pas ; ce qui arrive est posé comme
+   * l'aurait fait un ajout local ; ce qui disparaît est retiré. Un changement
+   * distant a ainsi exactement l'effet qu'aurait eu le même geste ici, à ceci
+   * près qu'il ne prend ni le focus, ni le cadrage, ni la navigation.
+   * ---------------------------------------------------------------- */
+
   /**
-   * Recharge tout le graphe depuis un document venu d'un autre participant.
+   * Instances qu'un document décrit pour un champ complexe.
    *
-   * `fromFormData` repart de la racine et réarrange les nœuds : le contexte de
-   * navigation et le tiroir ouvert sont donc mémorisés par chemin, puis
-   * rétablis, pour ne pas éjecter l'utilisateur de ce qu'il était en train
-   * d'éditer parce que quelqu'un a ajouté un élément ailleurs.
+   * Même grammaire que `importNode`, qui est aussi celle que `toFormData`
+   * relit : clé libre → la clé, tableau d'objets → le rang, objet fixe → une
+   * instance unique portant le nom du champ.
+   */
+  describedInstances(field, value) {
+    if (field.dynamicKeys) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+      return Object.entries(value).map(([instanceKey, values]) => ({ instanceKey, values }));
+    }
+    if (field.type === 'array') {
+      if (!Array.isArray(value)) return [];
+      return value.map((values, index) => ({ instanceKey: `${field.name}${index + 1}`, values }));
+    }
+    if (field.type === 'object') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+      return [{ instanceKey: field.name, values: value }];
+    }
+    return [];
+  }
+
+  // Cartes d'un champ à un niveau donné, dans l'ordre où `toFormData` les relit :
+  // c'est cet ordre qui donne son rang à chaque élément d'un tableau.
+  nodesOfField(field, parentId) {
+    const siblings = parentId === null
+      ? [...this.nodes.values()].filter(node => node.id !== 'global' && !node.parentId)
+      : [...(this.nodes.get(parentId)?.childIds || [])].map(id => this.nodes.get(id)).filter(Boolean);
+    return siblings.filter(node => node.field.name === field.name);
+  }
+
+  /**
+   * Forme canonique d'une valeur, pour l'appariement par contenu : clés triées,
+   * et tout ce qui est vide écarté.
    *
-   * Le cadrage (translation et zoom) est gelé pour la même raison : la carte
-   * ajoutée par quelqu'un d'autre doit apparaître, sans recadrer l'écran de
-   * celui qui lisait ailleurs. Seul un geste local déplace la vue.
+   * Le graphe et le formulaire n'écrivent pas de la même façon une collection
+   * vide — l'un omet la clé, l'autre la pose vide — et le document peut venir de
+   * l'un comme de l'autre. Un appariement manqué n'est pas grave (le rang
+   * prend le relais) mais il est inutile de le manquer là-dessus. Une signature
+   * trop indulgente ne l'est pas non plus : deux instances appariées à tort sont
+   * réalignées juste après sur ce que le document dit d'elles.
+   */
+  matchSignature(value) {
+    const canonical = input => {
+      if (Array.isArray(input)) {
+        const items = input.map(canonical).filter(item => item !== undefined);
+        return items.length > 0 ? items : undefined;
+      }
+      if (input && typeof input === 'object') {
+        const shape = {};
+        Object.keys(input).sort().forEach(key => {
+          const item = canonical(input[key]);
+          if (item !== undefined) shape[key] = item;
+        });
+        return Object.keys(shape).length > 0 ? shape : undefined;
+      }
+      if (input === null || input === '') return undefined;
+      return input;
+    };
+    return JSON.stringify(canonical(value) ?? null);
+  }
+
+  /**
+   * Apparie les instances décrites aux cartes déjà posées.
+   *
+   * Trois passes, de l'identité la plus sûre à la plus faible :
+   *  - une clé libre par son nom ;
+   *  - toute instance par son contenu, inchangé au caractère près ;
+   *  - le reste par rang.
+   *
+   * Sans les deux premières, tout se jouerait au rang : retirer le premier
+   * élément d'un tableau décalerait le contenu de toutes les cartes suivantes
+   * et supprimerait la dernière, alors que c'est bien la première que son
+   * auteur a retirée. La passe par contenu retrouve les éléments qui n'ont pas
+   * bougé ; le rang ne sert plus qu'à apparier ce qui a réellement changé —
+   * une valeur modifiée, une clé renommée.
+   */
+  matchInstances(field, described, existing) {
+    const matches = new Map();
+    // La signature d'une carte demande de relire tout son sous-arbre : elle
+    // n'est calculée qu'à la demande, et une seule fois.
+    const free = existing.map(node => ({ node, signature: null }));
+
+    const take = (index, position) => {
+      matches.set(index, free[position].node);
+      free.splice(position, 1);
+    };
+
+    if (field.dynamicKeys) {
+      described.forEach((entry, index) => {
+        const hit = free.findIndex(candidate => candidate.node.instanceKey === entry.instanceKey);
+        if (hit !== -1) take(index, hit);
+      });
+    }
+
+    described.forEach((entry, index) => {
+      if (matches.has(index)) return;
+      const wanted = this.matchSignature(entry.values);
+      const hit = free.findIndex(candidate => {
+        if (candidate.signature === null) {
+          candidate.signature = this.matchSignature(this.extractNodeValues(candidate.node, true));
+        }
+        return candidate.signature === wanted;
+      });
+      if (hit !== -1) take(index, hit);
+    });
+
+    described.forEach((entry, index) => {
+      if (matches.has(index) || free.length === 0) return;
+      take(index, 0);
+    });
+
+    return { matches, orphans: free.map(candidate => candidate.node) };
+  }
+
+  /**
+   * Pose la carte d'un élément qu'un autre participant vient d'ajouter.
+   *
+   * Placement identique à celui d'un ajout local (`createChildNode`) : la carte
+   * arrive dans son cadre, à la suite des autres, et rien autour ne bouge.
+   */
+  adoptNode(field, instanceKey, values, parentId) {
+    const parentNode = parentId === null ? null : this.nodes.get(parentId);
+    if (parentId !== null && !parentNode) return null;
+
+    let x = null;
+    let y = null;
+    if (!isCollectionField(field)) {
+      ({ x, y } = this.getStandalonePosition(parentId));
+    } else if (parentNode) {
+      x = 300;
+      y = 40 + parentNode.childIds.size * 180;
+    }
+
+    const nodeId = this.importNode(field, instanceKey, values, parentId, x ?? 0, y ?? 0);
+    const node = this.nodes.get(nodeId);
+    if (!node) return null;
+
+    // Le sous-arbre appartient à des niveaux qui ne sont pas à l'écran : ses
+    // cartes seront placées dans leur cadre à la première ouverture de
+    // celui-ci, comme celles d'un import.
+    node.imported = true;
+    this.markSubtreeImported(node);
+
+    const position = this.placeNodeInGroup(node, x, y);
+    node.el.style.left = `${Math.round(position.x)}px`;
+    node.el.style.top = `${Math.round(position.y)}px`;
+    const group = this.getGroupForNode(node);
+    if (group) {
+      // Sans cadre à ce niveau (contexte non ouvert), la position reste à
+      // prendre : `layoutInitialGroupNodes` s'en chargera quand il paraîtra.
+      node.groupPositioned = true;
+      this.resizeGroupToChildren(group);
+    }
+    this.resolveCollisionsAfterInsert(node);
+    return nodeId;
+  }
+
+  markSubtreeImported(node) {
+    node.childIds.forEach(childId => {
+      const child = this.nodes.get(childId);
+      if (!child) return;
+      child.imported = true;
+      child.groupPositioned = false;
+      this.markSubtreeImported(child);
+    });
+  }
+
+  // Retrait sans animation ni republication : la suppression vient d'un autre
+  // écran, elle n'a pas à repartir vers le salon.
+  forgetNode(nodeId) {
+    if (this.selectedNodeId === nodeId) this.selectedNodeId = null;
+    this.removeNodeTreeImmediately(nodeId);
+  }
+
+  /**
+   * Aligne une carte déjà posée sur ce que le document dit d'elle.
+   *
+   * Le DOM n'est refait que si quelque chose a changé : refaire une carte efface
+   * ce qui s'y trouve en cours de frappe, et la refaire sans raison est
+   * précisément ce qui rendait la collaboration désagréable.
+   */
+  syncNode(node, entry) {
+    let changed = false;
+    const values = (entry.values && typeof entry.values === 'object' && !Array.isArray(entry.values))
+      ? entry.values
+      : {};
+
+    if (node.field.dynamicKeys && entry.instanceKey && node.instanceKey !== entry.instanceKey) {
+      node.instanceKey = entry.instanceKey;
+      changed = true;
+    }
+
+    // Comme à l'import : tout ce que le document porte hors champs complexes,
+    // y compris les clés que le schéma ne déclare pas.
+    const complexNames = new Set((node.field.fields || []).filter(isComplexField).map(field => field.name));
+    const simpleValues = {};
+    Object.entries(values).forEach(([key, value]) => {
+      if (!complexNames.has(key)) simpleValues[key] = value;
+    });
+    if (JSON.stringify(node.values) !== JSON.stringify(simpleValues)) {
+      node.values = simpleValues;
+      changed = true;
+    }
+
+    // Les enfants d'abord : leurs pastilles font partie de la carte du parent,
+    // qui n'est donc refaite qu'une fois.
+    const childrenChanged = this.reconcileLevel(node.id, node.field.fields || [], values);
+
+    if (changed || childrenChanged) {
+      this.refreshNodeEl(node.id);
+      refreshGraphDynamicArrayChoices(node.el);
+    }
+    return changed || childrenChanged;
+  }
+
+  /**
+   * Réconcilie les cartes d'un champ complexe avec la valeur qu'on lui donne.
+   *
+   * Renvoie vrai si quelque chose a bougé, ce qui commande le rafraîchissement
+   * de la carte du parent — les pastilles de ses enfants en font partie.
+   */
+  reconcileField(parentId, field, value) {
+    const described = this.describedInstances(field, value);
+    const existing = this.nodesOfField(field, parentId);
+    if (described.length === 0 && existing.length === 0) return false;
+
+    const { matches, orphans } = this.matchInstances(field, described, existing);
+    let changed = false;
+
+    orphans.forEach(node => {
+      this.forgetNode(node.id);
+      changed = true;
+    });
+
+    described.forEach((entry, index) => {
+      const node = matches.get(index);
+      if (node) {
+        if (this.syncNode(node, entry)) changed = true;
+        return;
+      }
+      if (this.adoptNode(field, entry.instanceKey, entry.values, parentId)) changed = true;
+    });
+
+    return changed;
+  }
+
+  // Réconcilie tous les champs complexes d'un niveau.
+  reconcileLevel(parentId, fields, data) {
+    const source = (data && typeof data === 'object') ? data : {};
+    let changed = false;
+    fields.filter(isComplexField).forEach(field => {
+      if (this.reconcileField(parentId, field, source[field.name])) changed = true;
+    });
+    return changed;
+  }
+
+  // Valeurs que montre la carte verte au niveau courant : celles du nœud ouvert,
+  // ou les globales à la racine.
+  contextSimpleValues() {
+    const node = this.currentParentId ? this.nodes.get(this.currentParentId) : this.nodes.get('global');
+    return node ? node.values : null;
+  }
+
+  // Champs simples de la racine : ils vivent sur la carte verte, pas sur un nœud
+  // du document. Comme à l'import, une clé absente n'efface rien.
+  syncGlobalValues(data, schema) {
+    const globalNode = this.nodes.get('global');
+    if (!globalNode) return false;
+
+    let changed = false;
+    schema.fields.filter(field => !isComplexField(field)).forEach(field => {
+      const value = data[field.name];
+      if (value === undefined) return;
+      if (JSON.stringify(globalNode.values[field.name]) === JSON.stringify(value)) return;
+      globalNode.values[field.name] = value;
+      changed = true;
+    });
+    return changed;
+  }
+
+  /**
+   * Aligne le graphe sur un document venu d'un autre participant.
+   *
+   * Le cadrage est gelé et rien n'est recentré : la carte ajoutée par quelqu'un
+   * d'autre doit apparaître, sans déplacer l'écran de celui qui lisait ailleurs.
+   * Le contexte de navigation, le tiroir et la sélection ne sont repris que
+   * lorsque le document a supprimé ce qu'ils désignaient.
    */
   reloadFromData(formData, schema) {
-    const contextNode = this.currentParentId ? this.nodes.get(this.currentParentId) : null;
-    const contextPath = contextNode ? this.getNodePathString(contextNode) : null;
-
-    const drawerWasOpen = this.drawer && this.drawer.classList.contains('open');
-    const drawerNode = this.activeDrawerNodeId ? this.nodes.get(this.activeDrawerNodeId) : null;
-    const drawerPath = drawerNode && drawerNode.id !== 'global' ? this.getNodePathString(drawerNode) : null;
-    const drawerWasGlobal = this.activeDrawerNodeId === 'global';
+    if (!schema || !schema.fields) return;
+    this.schema = schema;
+    const data = (formData && typeof formData === 'object') ? formData : {};
 
     this.withFrozenViewport(() => {
-      this.fromFormData(formData, schema);
+      // Relevé avant réconciliation : ces repères désignent des cartes que le
+      // document peut avoir supprimées.
+      const contextChain = [];
+      for (let id = this.currentParentId; id; id = this.nodes.get(id)?.parentId || null) contextChain.push(id);
+      const drawerWasOpen = !!(this.drawer && this.drawer.classList.contains('open'));
+      const drawerNodeId = this.activeDrawerNodeId;
+      const drawerHasFocus = drawerWasOpen && this.drawer.contains(document.activeElement);
+      const drawerValuesBefore = drawerNodeId
+        ? JSON.stringify(this.nodes.get(drawerNodeId)?.values ?? null)
+        : null;
+      const contextValuesBefore = JSON.stringify(this.contextSimpleValues() ?? null);
 
-      if (contextPath) {
-        const contextId = this.findNodeIdByPath(contextPath);
-        if (contextId) this.enterNode(contextId);
+      const globalChanged = this.syncGlobalValues(data, schema);
+      const treeChanged = this.reconcileLevel(null, schema.fields, data);
+      if (!globalChanged && !treeChanged) return;
+
+      if (this.selectedNodeId && !this.nodes.has(this.selectedNodeId)) this.selectedNodeId = null;
+
+      if (this.currentParentId && !this.nodes.has(this.currentParentId)) {
+        // L'objet ouvert vient d'être supprimé : on remonte au plus proche
+        // ancêtre qui subsiste, plutôt que de rester sur un niveau fantôme.
+        this.enterNode(contextChain.find(id => this.nodes.has(id)) || null);
+      } else {
+        this.renderGroups();
+        this.buildBreadcrumbs();
+        if (JSON.stringify(this.contextSimpleValues() ?? null) !== contextValuesBefore) {
+          this.renderVariablesNode();
+          const globalEl = this.nodes.get('global')?.el;
+          if (globalEl) refreshGraphDynamicArrayChoices(globalEl);
+        }
       }
 
-      if (drawerWasOpen) {
-        const targetId = drawerWasGlobal ? 'global' : this.findNodeIdByPath(drawerPath);
+      if (drawerWasOpen && drawerNodeId) {
         // L'élément édité vient peut-être d'être supprimé par quelqu'un d'autre.
-        if (targetId && this.nodes.has(targetId)) this.openDrawer(targetId);
-        else this.closeDrawer();
+        if (!this.nodes.has(drawerNodeId)) this.closeDrawer();
+        // Sinon il n'est réouvert — donc réaffiché — que si ses valeurs ont
+        // changé et que personne n'est en train d'y écrire.
+        else if (!drawerHasFocus
+          && JSON.stringify(this.nodes.get(drawerNodeId)?.values ?? null) !== drawerValuesBefore) {
+          this.openDrawer(drawerNodeId);
+        }
       }
+
+      this.updateAllConnections();
+      this.updateEmptyState();
+      this.updatePaletteCounts();
+      this.updateValidationState();
     });
   }
 

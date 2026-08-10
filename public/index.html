@@ -21,6 +21,8 @@
   <link rel="stylesheet" href="/diff-view.css">
   <!-- Écran d'accueil : point de départ de l'application -->
   <link rel="stylesheet" href="/home.css">
+  <!-- Journal local des modifications -->
+  <link rel="stylesheet" href="/audit-log.css">
 
   <!-- Thème clair / sombre. Chargé sans `defer`, avant tout rendu : l'attribut
        `data-theme` est posé sur <html> pendant l'analyse du document, donc
@@ -673,6 +675,31 @@
       </div>
     </div>
 
+    <!-- Journal local des modifications, ouvert depuis le pied de page. Voile
+         propre : il s'ouvre par-dessus n'importe quel écran, y compris une
+         fenêtre de la couche projets, qui gère le sien. -->
+    <div id="audit-overlay" class="projects-overlay" style="display: none;"></div>
+    <div id="audit-modal" class="sync-modal projects-modal projects-modal-wide audit-modal" style="display: none;"
+      role="dialog" aria-modal="true" aria-labelledby="audit-title">
+      <div class="sync-modal-header">
+        <div class="audit-heading">
+          <span class="sync-modal-title" id="audit-title">Journal des modifications</span>
+          <span class="audit-scope" id="audit-scope"></span>
+        </div>
+        <div class="audit-header-actions">
+          <button id="btn-audit-refresh" class="btn btn-secondary btn-sm" type="button">Actualiser</button>
+          <button id="btn-audit-close" class="sync-modal-close" type="button" title="Fermer" aria-label="Fermer">✕</button>
+        </div>
+      </div>
+      <div class="sync-modal-body">
+        <input type="search" id="audit-filter" class="form-control audit-filter" autocomplete="off"
+          placeholder="Filtrer : utilisateur, champ, valeur, action…" aria-label="Filtrer le journal">
+        <div id="audit-status" class="projects-status" style="display: none;"></div>
+        <ol id="audit-entries" class="audit-entries"></ol>
+        <p id="audit-footnote" class="projects-hint"></p>
+      </div>
+    </div>
+
     <main class="app-content" id="main-form-view" style="display: none;">
       <!-- Left Panel: The dynamic form -->
       <section class="panel panel-form" aria-labelledby="form-heading">
@@ -969,6 +996,8 @@
         </div>
         <span id="config-path" class="footer-source" title="Source du schéma"></span>
         <span class="app-version" id="app-version" aria-label="Version de l'application">v…</span>
+        <button type="button" id="btn-audit-log" class="footer-logs" aria-haspopup="dialog" aria-expanded="false"
+          title="Journal local des modifications">logs</button>
       </div>
     </footer>
   </div>
@@ -999,6 +1028,9 @@
   <script src="/diff-view.js"></script>
   <!-- Gestion de projets Git -->
   <script src="/projects.js"></script>
+  <!-- Journal local des modifications (après projects.js : il lui demande le
+       projet ouvert pour se cadrer dessus) -->
+  <script src="/audit-log.js"></script>
 </body>
 
 </html>

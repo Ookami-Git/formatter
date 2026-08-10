@@ -1598,9 +1598,9 @@
    * n'est pas rouvert : sa copie de travail n'a pas bougé, seul le schéma
    * qu'elle utilise a changé.
    *
-   * La saisie en cours n'est pas conservée, exactement comme chez l'auteur du
-   * rechargement : le bouton **Recharger** réinitialise le formulaire, et le
-   * salon a jeté son brouillon avec l'ancienne structure.
+   * La saisie est conservée, exactement comme chez l'auteur du rechargement : les
+   * valeurs affichées sont reversées dans le formulaire reconstruit, et seul ce
+   * dont le nouveau schéma ne veut plus disparaît.
    */
   async function reloadAfterSchemaReload(data) {
     if (!state.project || !state.manifest) return;
@@ -1612,10 +1612,10 @@
     // décrit encore l'ancienne structure.
     closeAllLayers();
 
-    const reloaded = await loadConfig(false, {
+    const reloaded = await reloadSchemaKeepingValues({
       configId: state.manifest.config.id,
       branch: state.manifest.config.ref || ''
-    });
+    }, false);
 
     // Le schéma est illisible ici : l'écran d'erreur de loadConfig dit déjà quoi,
     // il ne reste qu'à dire d'où cela vient.
@@ -1631,7 +1631,7 @@
 
     setProjectStatus(
       `${who} a rechargé le schéma : le formulaire a été reconstruit sur la nouvelle structure, `
-      + `les modifications non publiées ont été abandonnées.`,
+      + `vos valeurs conservées — hormis celles dont le champ a disparu du schéma.`,
       'warning',
       true
     );

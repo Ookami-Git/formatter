@@ -23,6 +23,7 @@ Générateur de formulaire dynamique qui produit du **JSON**, **YAML** ou **HCL/
 - 🗃️ **Projets Git** — parcourir les groupes/projets d'une forge GitLab, éditer, publier sur une branche de travail et ouvrir la merge request
 - 👀 **Aperçu avant publication** — diff côte à côte de ce qui partira sur la forge
 - 👥 **Collaboration temps réel** — présence, verrouillage des champs et brouillon partagé
+- 📝 **Journal des modifications** — qui a changé quoi, valeurs saisies comme paramètres du projet
 - 🔗 **Liens partageables** — une adresse par écran, qui rejoue la vue chez le destinataire
 - 🌗 **Thème clair ou sombre** — celui du système par défaut, ou le vôtre, retenu sur le poste
 - 📋 **Copier en 1 clic** — le fichier généré dans le presse-papier
@@ -164,7 +165,24 @@ vue (**Formulaire** / **Graphique**), les actions (action du moment, puis menu *
 | Menu **« … »** | **Importer une configuration…**, **Recharger le schéma**, puis, projet ouvert : **Paramètres du projet…**, **Changer la branche source…**, **Supprimer la copie locale…**. |
 | Bouton de thème | Tout à droite, présent sur tous les écrans. Voir ci-dessous. |
 | Zone de messages | État du projet et avertissements de syntaxe. |
-| Footer | État de la dernière opération, source du schéma, version de l'image. |
+| Footer | État de la dernière opération, source du schéma, version de l'image, bouton **logs**. |
+
+### Journal des modifications
+
+Le bouton **logs**, à droite du numéro de version, ouvre le journal de ce qui a été modifié sur ce
+serveur. Il est fermé par défaut.
+
+Tout y est rattaché à un projet. Y figurent, du plus récent au plus ancien : les arrivées sur le
+projet, les valeurs de champs saisies (avec l'ancienne et la nouvelle), les rechargements de schéma,
+les paramètres du projet et son initialisation, les changements de branche source, les suppressions
+de copie locale et les publications. Chaque ligne porte l'heure et son auteur.
+
+Un projet ouvert cadre le journal sur lui ; sans projet ouvert, l'activité de tous les projets est
+affichée. Le champ de recherche filtre sur n'importe quoi : un nom, un champ, une valeur, une
+action.
+
+Le journal exige une session ouverte sur une forge Git. Il est écrit sur le serveur et conservé
+30 jours par défaut (voir `AUDIT_RETENTION_DAYS`).
 
 ### Thème clair ou sombre
 
@@ -409,9 +427,10 @@ Quand plusieurs personnes ouvrent le même projet :
 - les **cases à cocher et les bascules booléennes** ne sont jamais verrouillées et diffusent leur
   valeur au clic ;
 - les **changements de structure** (ajout, suppression, renommage, duplication) sont partagés via un
-  brouillon commun et reconstruisent la vue des autres — un ajout fait en mode formulaire apparaît
+  brouillon commun et apparaissent chez les autres — un ajout fait en mode formulaire apparaît
   comme un nœud chez qui travaille en mode graphique ;
-- ce que vous êtes en train de saisir n'est jamais écrasé, et le cadrage du canvas reste le vôtre ;
+- ce que vous êtes en train de saisir n'est jamais écrasé, et le canvas reste le vôtre : la carte
+  ajoutée par quelqu'un d'autre se pose sans déplacer celles que vous avez disposées, ni le cadrage ;
 - un **arrivant reprend le brouillon en cours** ; celui-ci survit 30 minutes au départ du dernier
   participant, et disparaît à la publication ;
 - publication, changement de branche source, rechargement du schéma et suppression de la copie locale
@@ -429,10 +448,14 @@ verrouillé pour quelqu'un qui édite le même projet en mode formulaire.
 
 #### Recharger le schéma
 
-**Recharger le schéma** remet le schéma à jour depuis son dépôt et **réinitialise le formulaire** aux
-valeurs par défaut. Avec un projet Git ouvert, l'action vaut **pour tout le monde** : les autres
-participants reconstruisent leur formulaire sur la nouvelle structure. La confirmation demandée
-nomme le nombre de participants concernés. Un schéma devenu illisible n'est annoncé à personne.
+**Recharger le schéma** remet le schéma à jour depuis son dépôt et reconstruit le formulaire sur sa
+nouvelle structure, **en conservant les valeurs saisies** : seules celles dont le champ a disparu du
+schéma sont perdues, et un champ nouveau arrive avec sa valeur par défaut. Changer la branche source
+du schéma les conserve de la même façon.
+
+Avec un projet Git ouvert, l'action vaut **pour tout le monde** : les autres participants
+reconstruisent leur formulaire à l'identique, valeurs conservées. La confirmation demandée nomme le
+nombre de participants concernés. Un schéma devenu illisible n'est annoncé à personne.
 
 ### Modèle de sécurité
 
@@ -537,6 +560,12 @@ Quelques comportements utiles :
 | `FORMATTER_DRAFT_TTL_MS` | Conservation d'un brouillon partagé après le départ du dernier participant | `1800000` | Non |
 | `GIT_TIMEOUT_MS` | Délai maximal d'une commande Git | `120000` | Non |
 | `HTTP_CLIENT_TIMEOUT_MS` | Délai maximal des appels à l'API de la forge | `30000` | Non |
+| `AUDIT_ENABLED` | Écriture du journal des modifications. `false` le désactive entièrement | `true` | Non |
+| `AUDIT_RETENTION_DAYS` | Conservation du journal, en jours. `0` ne supprime jamais rien | `30` | Non |
+| `AUDIT_DIR` | Répertoire du journal | `git-repos/audit` | Non |
+
+> Le journal est écrit par défaut sous `/app/git-repos`, monté en `emptyDir` : **pointez `AUDIT_DIR`
+> vers un volume persistant** si le journal doit survivre au redémarrage d'un pod.
 
 > La couche projets reste **masquée dans l'interface** tant que `GIT_PROVIDERS_JSON` ou
 > `GIT_PROVIDERS_FILE` n'est pas défini.
