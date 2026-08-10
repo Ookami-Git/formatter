@@ -456,9 +456,17 @@
       <div class="sync-modal-body">
         <p class="projects-hint" id="git-login-target"></p>
 
-        <div class="sync-import-tabs">
+        <div class="sync-import-tabs" id="login-tabs">
+          <button id="tab-login-oauth" class="sync-import-tab-btn" type="button" style="display: none;">Forge</button>
           <button id="tab-login-token" class="sync-import-tab-btn active" type="button">Jeton d'accès personnel</button>
           <button id="tab-login-password" class="sync-import-tab-btn" type="button">Identifiant / mot de passe</button>
+        </div>
+
+        <div id="login-pane-oauth" class="projects-form-pane" style="display: none;">
+          <button id="btn-login-oauth" class="btn login-oauth-btn" type="button">
+            <i id="login-oauth-icon" class="fa-brands fa-gitlab" aria-hidden="true"></i>
+            <span id="login-oauth-label">Se connecter avec la forge</span>
+          </button>
         </div>
 
         <div id="login-pane-token" class="projects-form-pane">
@@ -481,13 +489,9 @@
 
         <div id="git-login-status" class="projects-status" style="display: none;"></div>
 
-        <div class="projects-modal-actions">
+        <div id="login-actions" class="projects-modal-actions">
           <button id="btn-git-login" class="btn btn-primary">Se connecter</button>
         </div>
-        <p class="projects-hint projects-hint-muted">
-          Vos identifiants sont chiffrés côté serveur et déposés dans un cookie httpOnly : ils ne sont ni écrits sur
-          disque, ni lisibles par les scripts de la page.
-        </p>
       </div>
     </div>
 
@@ -501,7 +505,7 @@
       <div class="sync-modal-body">
         <p class="projects-hint" id="project-open-name"></p>
 
-        <label class="form-label required" for="project-open-branch">Branche source</label>
+        <label class="form-label required" for="project-open-branch">Branche source du projet</label>
         <select id="project-open-branch" class="form-control"></select>
         <p class="projects-hint" id="project-open-explain"></p>
 
@@ -574,38 +578,42 @@
       <div class="sync-modal-body">
         <p class="projects-hint" id="project-setup-intro"></p>
 
-        <label class="form-label required" for="setup-config">Configuration de référence</label>
-        <select id="setup-config" class="form-control"></select>
+        <!-- Deux questions séparées par un filet : de quel schéma ce projet
+             part, puis ce qu'il en tire. Les libellés portent l'explication —
+             « du schéma » suffit à dire que la version n'est pas celle du
+             projet, et aucune aide ne s'affiche tant que rien ne va mal. -->
+        <div class="projects-section">
+          <label class="form-label required" for="setup-config">Schéma de référence</label>
+          <select id="setup-config" class="form-control"></select>
 
-        <div id="setup-ref-group" style="margin-top: 10px;">
-          <label class="form-label" for="setup-ref">Branche ou tag du schéma</label>
-          <input type="text" id="setup-ref" class="form-control" placeholder="main">
+          <div id="setup-ref-group" style="margin-top: 12px;">
+            <label class="form-label" for="setup-ref">Version du schéma</label>
+            <select id="setup-ref" class="form-control"></select>
+            <!-- Dépôt de schéma injoignable : la saisie libre reste le seul
+                 moyen de désigner une version. -->
+            <input type="text" id="setup-ref-manual" class="form-control" style="display: none;" placeholder="main">
+            <p class="projects-hint" id="setup-ref-hint" style="display: none;"></p>
+          </div>
         </div>
 
-        <!-- Fichiers imposés par le schéma : rendus en lecture seule par
-             projects.js, qui masque alors la saisie manuelle ci-dessous. -->
-        <div id="setup-outputs-declared" style="display: none; margin-top: 10px;"></div>
+        <div class="projects-section">
+          <!-- Fichiers imposés par le schéma : rendus en lecture seule par
+               projects.js, qui masque alors la saisie manuelle ci-dessous. -->
+          <div id="setup-outputs-declared" style="display: none;"></div>
 
-        <!-- Schéma qui ne déclare aucune sortie : le fichier est demandé ici. -->
-        <div id="setup-output-group" style="margin-top: 10px;">
-          <label class="form-label required" for="setup-output">Fichier à générer</label>
-          <input type="text" id="setup-output" class="form-control" placeholder="envs/prod/values.yaml">
-          <p class="projects-hint">
-            Chemin relatif à la racine du dépôt. Un schéma peut déclarer lui-même ses fichiers
-            (<code>outputs</code>) : cette question ne se pose alors plus.
-          </p>
+          <!-- Schéma qui ne déclare aucune sortie : le fichier est demandé ici. -->
+          <div id="setup-output-group">
+            <label class="form-label required" for="setup-output">Fichier à générer</label>
+            <input type="text" id="setup-output" class="form-control" placeholder="envs/prod/values.yaml">
 
-          <label class="form-label" for="setup-format" style="margin-top: 10px;">Format</label>
-          <select id="setup-format" class="form-control">
-            <option value="">Déduit de l'extension</option>
-            <option value="yaml">YAML</option>
-            <option value="json">JSON</option>
-            <option value="hcl">HCL / tfvars</option>
-          </select>
-          <p class="projects-hint">
-            Le sort des valeurs vides se règle sur l'aperçu, à côté du fichier généré : c'est ce qui y est coché
-            qui est enregistré ici.
-          </p>
+            <label class="form-label" for="setup-format" style="margin-top: 10px;">Format</label>
+            <select id="setup-format" class="form-control">
+              <option value="">Déduit de l'extension</option>
+              <option value="yaml">YAML</option>
+              <option value="json">JSON</option>
+              <option value="hcl">HCL / tfvars</option>
+            </select>
+          </div>
         </div>
 
         <div id="project-setup-status" class="projects-status" style="display: none;"></div>

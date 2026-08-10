@@ -363,6 +363,11 @@ app.get('/api/branches', async (req, res) => {
   const configs = getConfigsList();
   let selectedConfig = configs.find(c => c.id === configId);
   if (!selectedConfig) {
+    // Une configuration nommée mais inconnue ne doit pas renvoyer les branches
+    // d'un autre dépôt : ce sont des versions inexistantes ailleurs.
+    if (configId) {
+      return res.status(404).json({ success: false, error: `Configuration '${configId}' non trouvée.` });
+    }
     selectedConfig = configs[0];
   }
 
@@ -422,7 +427,10 @@ app.get('/api/branches', async (req, res) => {
       }
     }
 
-    res.json({ success: true, branches: branches, tags: tags });
+    // `defaultBranch` : celle que l'administrateur a déclarée pour ce dépôt. Un
+    // sélecteur de version peut ainsi la désigner comme telle au lieu de la
+    // noyer dans la liste.
+    res.json({ success: true, branches: branches, tags: tags, defaultBranch: selectedConfig.gitBranch || '' });
   } catch (error) {
     const safeMessage = redactSecrets(error.message, [token]);
     console.error('[Git] Failed to retrieve branches/tags:', safeMessage);

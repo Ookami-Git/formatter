@@ -90,6 +90,22 @@ Nom du ConfigMap portant la déclaration des forges, et clé associée.
 {{- end }}
 
 {{/*
+Variable d'environnement portant le secret client OAuth d'une forge.
+
+L'application ne lit ce secret que depuis l'environnement : le nom de la
+variable est donc dérivé de l'identifiant de la forge, pour n'avoir à déclarer
+que le Secret qui la porte. Prend le provider comme contexte.
+*/}}
+{{- define "formatter.oauthSecretEnv" -}}
+{{- $oauth := .oauth | default dict }}
+{{- if $oauth.clientSecretEnv }}
+{{- $oauth.clientSecretEnv }}
+{{- else }}
+{{- printf "OAUTH_CLIENT_SECRET_%s" (regexReplaceAll "[^A-Z0-9]" (.id | upper) "_") }}
+{{- end }}
+{{- end }}
+
+{{/*
 Nom du Secret portant SESSION_SECRET, et clé associée.
 */}}
 {{- define "formatter.sessionSecretName" -}}

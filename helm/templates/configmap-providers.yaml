@@ -7,5 +7,18 @@ metadata:
     {{- include "formatter.labels" . | nindent 4 }}
 data:
   {{ include "formatter.providersKey" . }}: |
-    {{- toYaml .Values.app.gitProviders.providers | nindent 4 }}
+    {{- /* Le secret client OAuth n'a pas sa place ici : la déclaration est un
+           ConfigMap. Le Secret qui le porte est traduit en nom de variable
+           d'environnement, que le Deployment monte depuis ce même Secret. */}}
+    {{- $declared := list }}
+    {{- range .Values.app.gitProviders.providers }}
+    {{- $provider := deepCopy . }}
+    {{- $existing := ($provider.oauth | default dict).existingSecret | default dict }}
+    {{- if $existing.name }}
+    {{- $_ := set $provider.oauth "clientSecretEnv" (include "formatter.oauthSecretEnv" $provider) }}
+    {{- $_ := unset $provider.oauth "existingSecret" }}
+    {{- end }}
+    {{- $declared = append $declared $provider }}
+    {{- end }}
+    {{- toYaml $declared | nindent 4 }}
 {{- end }}

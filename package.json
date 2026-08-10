@@ -10,7 +10,7 @@
   "scripts": {
     "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('pnpm/'))throw new Error('Ce projet utilise pnpm. Lancez: corepack enable pnpm, puis pnpm install (npm/yarn regenereraient un lockfile non durci).')\"",
     "start": "node server.js",
-    "test": "node test_transform.js && node test_outputs.js && node test_publication.js",
+    "test": "node test_transform.js && node test_outputs.js && node test_publication.js && node test_oauth.js",
     "audit": "pnpm audit --prod --audit-level=moderate"
   },
   "dependencies": {

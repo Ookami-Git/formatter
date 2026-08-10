@@ -97,6 +97,20 @@ app:
     #    type: gitlab
     #    baseUrl: https://gitlab.example.com
     #    ignoreSsl: false
+    #    # Application OAuth déclarée sur la forge : ajoute le bouton
+    #    # « Se connecter avec GitLab ». L'adresse de retour à y enregistrer est
+    #    # <adresse de l'application>/api/auth/oauth/callback.
+    #    oauth:
+    #      clientId: "abcdef0123456789"
+    #      # Le secret client ne s'écrit pas ici (cette déclaration devient un
+    #      # ConfigMap) : nommez le Secret qui le porte, le chart le monte.
+    #      existingSecret:
+    #        name: formatter-oauth
+    #        key: clientSecret   # défaut
+    #      # Portées demandées. « api » couvre la lecture, l'écriture et le push.
+    #      scopes: [api]
+    #    # Passez à false pour n'autoriser que la connexion déléguée ci-dessus.
+    #    allowTokenLogin: true
     #    # Passez à false si le grant OAuth password est désactivé ou si la 2FA
     #    # est imposée : la connexion se fera alors par jeton personnel.
     #    allowPasswordLogin: true
@@ -132,6 +146,12 @@ app:
 
       # -- Attribut Secure du cookie : auto | true | false
       cookieSecure: auto
+
+    # -- Adresse publique de l'application, utilisée comme adresse de retour
+    #    OAuth. Laissée vide, elle est déduite des en-têtes de l'ingress.
+    #    À renseigner si la chaîne de proxys ne transmet pas X-Forwarded-Proto
+    #    et X-Forwarded-Host. Exemple : https://formatter.example.com
+    publicBaseUrl: ""
 
     # -- Branche de travail sur laquelle atterrissent toutes les éditions
     workBranch: formatter

@@ -181,6 +181,28 @@
     return state.providers.find(provider => provider.id === state.providerId) || null;
   }
 
+  // Nom et logo de la forge, pour le bouton de connexion déléguée. Les logos
+  // viennent de la police d'icônes déjà embarquée.
+  const FORGE_BRANDS = {
+    gitlab: { label: 'GitLab', icon: 'fa-gitlab' },
+    github: { label: 'GitHub', icon: 'fa-github' }
+  };
+
+  function forgeBrand(provider) {
+    return (provider && FORGE_BRANDS[provider.type]) || { label: 'la forge', icon: 'fa-git-alt' };
+  }
+
+  const LOGIN_MODES = ['oauth', 'token', 'password'];
+
+  function loginModes(provider) {
+    if (!provider) return ['token', 'password'];
+    return LOGIN_MODES.filter(mode => (
+      mode === 'oauth' ? provider.oauth
+        : mode === 'token' ? provider.allowTokenLogin
+          : provider.allowPasswordLogin
+    ));
+  }
+
   function openLoginModal() {
     const provider = currentProvider();
     if (provider) {
@@ -188,29 +210,63 @@
       const helpLink = $('login-help-link');
       if (helpLink) helpLink.href = provider.helpUrl || provider.baseUrl;
 
-      const passwordTab = $('tab-login-password');
-      if (passwordTab) passwordTab.style.display = provider.allowPasswordLogin ? '' : 'none';
+      const brand = forgeBrand(provider);
+      $('tab-login-oauth').textContent = brand.label;
+      $('login-oauth-label').textContent = `Se connecter avec ${brand.label}`;
+      $('login-oauth-icon').className = `fa-brands ${brand.icon}`;
+
+      // Seuls les moyens d'entrée déclarés par l'administrateur sont proposés,
+      // et il n'y a rien à départager quand il n'en reste qu'un.
+      const modes = loginModes(provider);
+      LOGIN_MODES.forEach(mode => {
+        $(`tab-login-${mode}`).style.display = modes.includes(mode) ? '' : 'none';
+      });
+      $('login-tabs').style.display = modes.length > 1 ? '' : 'none';
+
+      // La connexion déléguée est le chemin le plus court : c'est elle qui
+      // s'ouvre quand la forge la propose.
+      switchLoginTab(modes[0] || 'token');
     }
     hideStatus('git-login-status');
     toggleModal('git-login-modal', true);
-    const tokenInput = $('login-token');
-    if (tokenInput) tokenInput.focus();
+
+    const focusable = { token: 'login-token', password: 'login-username' }[activeLoginMode()];
+    if (focusable) $(focusable).focus();
+  }
+
+  /**
+   * Départ vers la forge : la page courante est passée en adresse de retour, de
+   * sorte qu'un lien de projet reçu s'ouvre tout seul après la connexion.
+   */
+  function startOAuthLogin() {
+    const provider = currentProvider();
+    if (!provider || !provider.oauth) return;
+
+    const returnTo = window.location.pathname + window.location.search;
+    window.location.assign(
+      `/api/auth/oauth/start?provider=${encodeURIComponent(provider.id)}`
+      + `&returnTo=${encodeURIComponent(returnTo)}`
+    );
   }
 
   function activeLoginMode() {
-    return $('tab-login-password').classList.contains('active') ? 'password' : 'token';
+    return LOGIN_MODES.find(mode => $(`tab-login-${mode}`).classList.contains('active')) || 'token';
   }
 
   function switchLoginTab(mode) {
-    $('tab-login-token').classList.toggle('active', mode === 'token');
-    $('tab-login-password').classList.toggle('active', mode === 'password');
-    $('login-pane-token').style.display = mode === 'token' ? '' : 'none';
-    $('login-pane-password').style.display = mode === 'password' ? '' : 'none';
+    LOGIN_MODES.forEach(candidate => {
+      $(`tab-login-${candidate}`).classList.toggle('active', candidate === mode);
+      $(`login-pane-${candidate}`).style.display = candidate === mode ? '' : 'none';
+    });
+    // La connexion déléguée a son propre bouton : le bouton de validation des
+    // identifiants n'aurait rien à envoyer.
+    $('login-actions').style.display = mode === 'oauth' ? 'none' : '';
   }
 
   async function submitLogin() {
     const button = $('btn-git-login');
     const mode = activeLoginMode();
+    if (mode === 'oauth') return startOAuthLogin();
 
     const body = { providerId: state.providerId, mode };
     if (mode === 'token') {
@@ -490,7 +546,8 @@
 
     $('project-open-name').textContent = project.label || project.name;
     $('project-open-explain').textContent =
-      `Le clone se fait depuis cette branche, puis l'édition se poursuit sur la branche de travail « ${state.defaultWorkBranch} ».`;
+      `Une branche de ce dépôt : le projet en est cloné, puis l'édition se poursuit sur la branche de travail `
+      + `« ${state.defaultWorkBranch} ». La branche source n'est jamais modifiée.`;
     hideStatus('project-open-status');
 
     toggleModal('project-open-modal', true);
@@ -628,7 +685,7 @@
     renderSetupOutputs('loading');
 
     const params = new URLSearchParams({ config: configId });
-    const ref = $('setup-ref-group').style.display === 'none' ? '' : $('setup-ref').value.trim();
+    const ref = setupRefValue();
     if (ref) params.set('branch', ref);
 
     try {
@@ -656,7 +713,7 @@
     if (state === 'loading') {
       manual.style.display = 'none';
       declared.style.display = 'block';
-      declared.innerHTML = '<p class="projects-hint">Lecture des fichiers déclarés par le schéma…</p>';
+      declared.innerHTML = '<p class="projects-hint">Lecture du schéma…</p>';
       return;
     }
 
@@ -683,13 +740,11 @@
         </li>`;
     }).join('');
 
+    // Une liste en lecture seule sous ce libellé se passe d'explication : ce que
+    // le schéma impose n'est pas modifiable ici, cela se voit.
     declared.innerHTML = `
       <label class="form-label">Fichiers générés</label>
-      <ul class="projects-files">${rows}</ul>
-      <p class="projects-hint">
-        Ces chemins sont déclarés par le schéma : ils ne sont pas modifiables ici. Un chemin qui dépend
-        des valeurs saisies est montré tel qu'il sera avec les valeurs par défaut.
-      </p>`;
+      <ul class="projects-files">${rows}</ul>`;
   }
 
   function fillConfigSelect(configs, selectedId) {
@@ -726,16 +781,16 @@
     $('project-setup-title').textContent = 'Initialiser le projet';
     $('btn-project-setup-confirm').textContent = 'Créer .formatter.yml et poursuivre';
     $('project-setup-intro').innerHTML =
-      `Le projet <strong>${escapeHtml(openResult.project.name)}</strong> ne contient pas encore de `
-      + `<code>${escapeHtml(openResult.manifestPath)}</code>. Indiquez sur quoi il se base : ce fichier est préparé `
-      + `pour la branche <strong>${escapeHtml(openResult.workBranch)}</strong>, qui ne sera créée sur la forge `
-      + `qu'à votre première publication.`;
+      `<code>${escapeHtml(openResult.manifestPath)}</code> est absent de `
+      + `<strong>${escapeHtml(openResult.project.name)}</strong>. Rien ne partira sur la forge avant votre `
+      + 'première publication.';
 
     fillConfigSelect(state.availableConfigs, '');
-    $('setup-ref').value = '';
-    updateSetupRefVisibility();
+    // Projet neuf : il suivra la version par défaut du schéma, sauf choix contraire.
+    setupRef = '';
     $('setup-output').value = '';
     $('setup-format').value = '';
+    refreshSetupSchema();
 
     hideStatus('project-setup-status');
     toggleModal('project-setup-modal', true);
@@ -758,14 +813,12 @@
     $('project-setup-title').textContent = 'Paramètres du projet';
     $('btn-project-setup-confirm').textContent = 'Enregistrer les paramètres';
     $('project-setup-intro').innerHTML =
-      `Paramètres inscrits dans <code>${escapeHtml(state.manifestPath)}</code> pour `
-      + `<strong>${escapeHtml(state.project.label || state.project.name)}</strong>. Ils sont partagés par tous les `
-      + `participants et ne partent sur la forge qu'à la prochaine publication. Changer le fichier généré y `
-      + `déplace aussi les valeurs déjà saisies.`;
+      `Paramètres de <code>${escapeHtml(state.manifestPath)}</code>, partagés par tous les participants et `
+      + 'envoyés à la prochaine publication. Changer le fichier généré y déplace les valeurs déjà saisies.';
 
     fillConfigSelect(state.availableConfigs, state.manifest.config.id);
-    $('setup-ref').value = state.manifest.config.ref || '';
-    updateSetupRefVisibility();
+    setupRef = state.manifest.config.ref || '';
+    refreshSetupSchema();
 
     const primary = state.manifest.outputs[0] || null;
     $('setup-output').value = primary ? primary.path : '';
@@ -778,12 +831,156 @@
     $('setup-output').focus();
   }
 
-  // La branche du schéma n'a de sens que pour une configuration servie par Git.
-  function updateSetupRefVisibility() {
+  /* ---------------------------------------------------------------- *
+   * Version du schéma
+   *
+   * `config.ref` désigne une branche ou un tag du dépôt **du schéma**, pas du
+   * projet : c'est la confusion que cette partie de la fenêtre doit lever. Les
+   * versions sont donc listées, jamais devinées par l'utilisateur.
+   * ---------------------------------------------------------------- */
+
+  /**
+   * Version retenue dans la fenêtre. Le sélecteur est peuplé par un `ls-remote`
+   * qui peut arriver après l'ouverture : c'est cette variable, et non l'état du
+   * contrôle, qui dit ce que la fenêtre enregistrera. Vide = version par défaut
+   * du dépôt de schéma.
+   */
+  let setupRef = '';
+
+  // Les listes arrivent dans l'ordre des réponses, pas des sélections : seul le
+  // dernier chargement demandé a le droit de peindre la fenêtre.
+  let setupRefLoadId = 0;
+
+  // Un `ls-remote` par dépôt de schéma est déjà lent, et la fenêtre revient
+  // souvent sur la même configuration.
+  const schemaRefsCache = new Map();
+
+  // Un schéma que l'instance ne déclare plus : il n'a aucun dépôt à interroger,
+  // et le serveur refusera de l'enregistrer.
+  function setupConfigIsKnown() {
+    const configId = $('setup-config').value;
+    return (state.availableConfigs || []).some(item => item.id === configId);
+  }
+
+  function setupSupportsRef() {
     const select = $('setup-config');
-    const selected = select.options[select.selectedIndex];
-    const supportsRef = selected && selected.dataset.supportsRef === '1';
+    const option = select.options[select.selectedIndex];
+    return !!option && option.dataset.supportsRef === '1';
+  }
+
+  // Ce que le manifeste enregistrera : rien si le schéma n'est pas servi par Git.
+  function setupRefValue() {
+    return setupSupportsRef() ? setupRef.trim() : '';
+  }
+
+  async function fetchSchemaRefs(configId) {
+    if (!schemaRefsCache.has(configId)) {
+      schemaRefsCache.set(
+        configId,
+        api(`/api/branches?config=${encodeURIComponent(configId)}`)
+          // Un dépôt momentanément injoignable ne doit pas condamner la fenêtre
+          // pour le reste de la session.
+          .catch(error => { schemaRefsCache.delete(configId); throw error; })
+      );
+    }
+    return schemaRefsCache.get(configId);
+  }
+
+  /**
+   * Peuple le sélecteur de version, ou retombe sur la saisie libre.
+   *
+   * Une configuration retirée de l'instance, un dépôt injoignable ou un jeton
+   * serveur périmé rendent la liste impossible : la version reste alors saisie
+   * à la main plutôt que de bloquer l'initialisation du projet. La liste seule
+   * parle — l'aide n'apparaît que quand quelque chose ne va pas.
+   */
+  async function loadSetupRefChoices() {
+    if (!setupSupportsRef()) return;
+
+    const configId = $('setup-config').value;
+    const select = $('setup-ref');
+    const manual = $('setup-ref-manual');
+    const loadId = ++setupRefLoadId;
+
+    manual.style.display = 'none';
+    select.style.display = '';
+    select.disabled = true;
+    select.innerHTML = '<option value="">Lecture des versions…</option>';
+    setSetupRefHint('');
+
+    let refs;
+    try {
+      refs = await fetchSchemaRefs(configId);
+    } catch (error) {
+      if (loadId !== setupRefLoadId) return;
+
+      select.style.display = 'none';
+      select.innerHTML = '';
+      manual.style.display = '';
+      manual.value = setupRef;
+      setSetupRefHint(setupConfigIsKnown()
+        ? `Versions non listées (${escapeHtml(error.message)}) : saisissez une branche ou un tag du dépôt du schéma.`
+        : "Ce schéma n'est plus déclaré dans l'application.");
+      return;
+    }
+
+    if (loadId !== setupRefLoadId) return;
+
+    const branches = Array.isArray(refs.branches) ? refs.branches : [];
+    const tags = Array.isArray(refs.tags) ? refs.tags : [];
+
+    select.innerHTML = '';
+    select.appendChild(new Option(
+      refs.defaultBranch ? `Version par défaut (${refs.defaultBranch})` : 'Version par défaut',
+      ''
+    ));
+
+    addSetupRefGroup(select, 'Branches', branches);
+    addSetupRefGroup(select, 'Tags', tags);
+
+    // Une version inscrite dans `.formatter.yml` mais absente du dépôt reste
+    // affichée : elle est signalée, pas remplacée en silence. Le repère est le
+    // premier `optgroup`, seul enfant direct du sélecteur juste après l'option
+    // par défaut — une option de groupe n'en est pas un et ferait échouer
+    // `insertBefore`.
+    if (setupRef && !branches.includes(setupRef) && !tags.includes(setupRef)) {
+      const missing = new Option(`${setupRef} (introuvable)`, setupRef);
+      select.insertBefore(missing, select.children[1] || null);
+    }
+
+    select.value = setupRef;
+    select.disabled = false;
+
+    if (branches.length === 0 && tags.length === 0) {
+      setSetupRefHint('Le dépôt du schéma ne publie aucune branche ni aucun tag.');
+    }
+  }
+
+  function addSetupRefGroup(select, label, names) {
+    if (names.length === 0) return;
+    const group = document.createElement('optgroup');
+    group.label = label;
+    names.forEach(name => group.appendChild(new Option(name, name)));
+    select.appendChild(group);
+  }
+
+  // Une aide vide ne laisse pas de blanc sous le champ.
+  function setSetupRefHint(html) {
+    const hint = $('setup-ref-hint');
+    if (!hint) return;
+    hint.innerHTML = html;
+    hint.style.display = html ? '' : 'none';
+  }
+
+  /**
+   * Remet la partie « schéma » de la fenêtre en accord avec la configuration
+   * choisie : la version n'a de sens que pour un schéma servi par Git, et sa
+   * liste appartient au dépôt de ce schéma.
+   */
+  function refreshSetupSchema() {
+    const supportsRef = setupSupportsRef();
     $('setup-ref-group').style.display = supportsRef ? '' : 'none';
+    if (supportsRef) loadSetupRefChoices();
   }
 
   /**
@@ -838,7 +1035,7 @@
       version: 2,
       config: {
         id: $('setup-config').value,
-        ref: $('setup-ref-group').style.display === 'none' ? '' : $('setup-ref').value.trim()
+        ref: setupRefValue()
       },
       outputs
     };
@@ -864,7 +1061,7 @@
       || manifest.config.ref !== (state.manifest.config.ref || '')
     );
     if (configChanged && !confirm(
-      'Changer la configuration de référence recharge le formulaire depuis le nouveau schéma : '
+      'Changer le schéma de référence, ou sa version, recharge le formulaire depuis ce schéma : '
       + 'votre saisie en cours non publiée sera perdue. Continuer ?'
     )) {
       return;
@@ -2054,6 +2251,17 @@
 
     try {
       const session = await api('/api/auth/session');
+
+      // Le retour d'une connexion déléguée à la forge est un chargement complet
+      // de la page : la forge sur laquelle la session est ouverte prime sur la
+      // première déclarée, sauf si un lien reçu en désigne une autre.
+      if (session.authenticated && !pendingDeepLink
+        && session.provider !== state.providerId
+        && state.providers.some(provider => provider.id === session.provider)) {
+        state.providerId = session.provider;
+        providerSelect.value = session.provider;
+      }
+
       if (session.authenticated && session.provider === state.providerId) {
         state.user = session.user;
         renderUserChip();
@@ -2078,8 +2286,10 @@
     $('btn-git-logout').addEventListener('click', logout);
     $('btn-home-login').addEventListener('click', openLoginModal);
 
-    $('tab-login-token').addEventListener('click', () => switchLoginTab('token'));
-    $('tab-login-password').addEventListener('click', () => switchLoginTab('password'));
+    $('btn-login-oauth').addEventListener('click', startOAuthLogin);
+    LOGIN_MODES.forEach(mode => {
+      $(`tab-login-${mode}`).addEventListener('click', () => switchLoginTab(mode));
+    });
     $('btn-git-login').addEventListener('click', submitLogin);
     $('btn-close-git-login').addEventListener('click', () => {
       toggleModal('git-login-modal', false);
@@ -2095,13 +2305,21 @@
     $('btn-project-open-confirm').addEventListener('click', confirmProjectOpen);
 
     $('btn-close-project-setup').addEventListener('click', () => toggleModal('project-setup-modal', false));
-    // Changer de schéma, ou de branche de schéma, change les fichiers déclarés :
+    // Changer de schéma, ou de version de schéma, change les fichiers déclarés :
     // la fenêtre va les relire avant de demander quoi que ce soit.
     $('setup-config').addEventListener('change', () => {
-      updateSetupRefVisibility();
+      // Les versions appartiennent au dépôt du schéma : celle du schéma
+      // précédent n'a aucune raison d'exister dans le nouveau.
+      setupRef = '';
+      refreshSetupSchema();
       loadSetupOutputs();
     });
-    $('setup-ref').addEventListener('change', loadSetupOutputs);
+    ['setup-ref', 'setup-ref-manual'].forEach(id => {
+      $(id).addEventListener('change', event => {
+        setupRef = event.target.value.trim();
+        loadSetupOutputs();
+      });
+    });
     $('btn-project-setup-confirm').addEventListener('click', confirmSetup);
 
     $('btn-project-settings').addEventListener('click', openSettingsModal);

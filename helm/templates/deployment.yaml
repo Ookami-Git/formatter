@@ -127,6 +127,26 @@ spec:
               value: {{ $gp.gitTimeoutMs | default 120000 | int64 | quote }}
             - name: HTTP_CLIENT_TIMEOUT_MS
               value: {{ $gp.httpTimeoutMs | default 30000 | int64 | quote }}
+            {{- /* Adresse publique annoncée à la forge comme adresse de retour
+                   OAuth, quand la chaîne de proxys ne transmet pas les en-têtes
+                   qui permettraient de la déduire. */}}
+            {{- if $gp.publicBaseUrl }}
+            - name: PUBLIC_BASE_URL
+              value: {{ $gp.publicBaseUrl | quote }}
+            {{- end }}
+            {{- /* Secret client OAuth : il est monté en variable d'environnement
+                   et seul le nom de celle-ci figure dans la déclaration des
+                   forges, qui est un ConfigMap. */}}
+            {{- range $gp.providers }}
+            {{- $existing := (.oauth | default dict).existingSecret | default dict }}
+            {{- if $existing.name }}
+            - name: {{ include "formatter.oauthSecretEnv" . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $existing.name }}
+                  key: {{ $existing.key | default "clientSecret" }}
+            {{- end }}
+            {{- end }}
             {{- end }}
 
             {{- with .Values.extraEnv }}

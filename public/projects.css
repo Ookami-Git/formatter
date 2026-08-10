@@ -148,6 +148,47 @@
   padding-top: 4px;
 }
 
+/* ── Connexion déléguée à la forge ──
+   Bouton aux couleurs de la forge plutôt qu'à celles de l'application : c'est
+   ailleurs qu'on s'authentifie, et le logo le dit avant le texte. */
+.login-oauth-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px 16px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-color);
+}
+
+.login-oauth-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.login-oauth-btn i {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.login-oauth-btn .fa-gitlab {
+  color: #fc6d26;
+}
+
+/* Les questions d'une fenêtre de paramètres, séparées par sujet. Un filet
+   suffit : ce qui vient du schéma et ce que le projet en tire ne se lisent plus
+   comme une seule liste de champs. */
+.projects-section + .projects-section {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+}
+
 .projects-hint {
   font-size: 0.76rem;
   color: var(--text-muted);

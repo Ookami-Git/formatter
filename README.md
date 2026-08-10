@@ -180,22 +180,27 @@ départs sans projet déclaré.
 | Élément | Rôle |
 |---|---|
 | **Forge** | Un serveur GitLab déclaré par l'administrateur, avec ses racines (groupes / projets). |
-| **Session** | Les identifiants Git de l'utilisateur, chiffrés dans un cookie `httpOnly`. Saisis une fois, valables 8 h. |
+| **Session** | Les accès Git de l'utilisateur, chiffrés dans un cookie `httpOnly`. Obtenus une fois, valables 8 h. |
 | **Branche source** | Choisie à l'ouverture du projet. Elle sert au clonage et de cible de merge request — elle n'est jamais modifiée. |
 | **Branche de travail** | Toujours la même (`formatter`). Toutes les éditions y atterrissent. Elle n'est créée sur la forge qu'à la première publication. |
 | **`.formatter.yml`** | Commité dans le projet : sur quel schéma il se base, sur quelle branche source, et quels fichiers il a produits. |
 
 ### Parcours utilisateur
 
-1. **Accueil** → connexion à la forge : jeton d'accès personnel (portée `api`) ou identifiant / mot
-   de passe.
+1. **Accueil** → connexion à la forge, de trois manières selon ce que l'administrateur a déclaré :
+   - **Se connecter avec &lt;la forge&gt;** : vous vous authentifiez sur la forge, qui vous ramène ici
+     connecté. Rien à créer ni à coller — et si vous étiez arrivé par un lien de projet, il s'ouvre
+     tout seul au retour ;
+   - **jeton d'accès personnel** (portée `api`) ;
+   - **identifiant / mot de passe**.
 2. Parcourir l'arborescence ou rechercher un projet.
 3. Cliquer sur un projet :
    - **projet déjà en cours de travail** → il s'ouvre directement, sa branche source étant inscrite
      dans son `.formatter.yml` ;
    - **projet jamais engagé** → choisir la **branche source**, puis le dépôt est cloné côté serveur.
-4. Si `.formatter.yml` est absent, un assistant le prépare ; sinon le formulaire est chargé avec le
-   bon schéma et les valeurs des sessions précédentes.
+4. Si `.formatter.yml` est absent, un assistant le prépare : **quel schéma** le projet suit et **quelle
+   version** de ce schéma, choisie dans la liste des branches et tags de son dépôt. Sinon le formulaire
+   est chargé avec le bon schéma et les valeurs des sessions précédentes.
 5. Éditer normalement. L'en-tête affiche `source → formatter` et le fichier généré.
 6. **Publier…** affiche le diff exact qui sera poussé, puis commite, pousse sur la branche de travail
    et propose le lien de création de merge request.
@@ -242,6 +247,54 @@ cause, sans empêcher l'affichage.
 > les pods) après modification. Le chart Helm s'en charge quand la déclaration est portée par
 > `app.gitProviders.providers`.
 
+### Bouton « Se connecter avec la forge »
+
+Déclarez une application OAuth sur la forge, puis ajoutez un bloc `oauth` à la forge concernée : le
+bouton apparaît dans la fenêtre de connexion, et les utilisateurs n'ont plus de jeton à créer.
+
+**Sur la forge** (GitLab : *Préférences → Applications*, ou *Admin → Applications* pour toute
+l'instance) :
+
+| Champ | Valeur |
+|---|---|
+| Redirect URI | `<adresse publique de l'application>/api/auth/oauth/callback` |
+| Scopes | `api` |
+| Confidential | Oui si vous fournissez le secret client, non sinon |
+
+**Dans la déclaration de la forge :**
+
+```json
+{
+  "id": "gitlab-interne",
+  "baseUrl": "https://gitlab.example.com",
+  "oauth": {
+    "clientId": "abcdef0123456789",
+    "clientSecretEnv": "OAUTH_CLIENT_SECRET_GITLAB",
+    "scopes": ["api"]
+  },
+  "allowTokenLogin": true,
+  "allowPasswordLogin": false,
+  "roots": ["group:1234"]
+}
+```
+
+| Clé | Rôle |
+|---|---|
+| `clientId` | Identifiant de l'application, donné par la forge. |
+| `clientSecretEnv` | Nom de la variable d'environnement portant le secret client — le secret ne s'écrit pas dans la déclaration, qui est souvent un ConfigMap. En Helm, `oauth.existingSecret` suffit : le chart nomme et monte la variable. |
+| `clientSecret` | Secret écrit en clair, pour un usage local uniquement. |
+| `scopes` | Portées demandées. `api` couvre la lecture, l'écriture et la publication. |
+| `redirectUri` | Adresse de retour, si elle ne peut pas être déduite de la requête. |
+| `allowTokenLogin` | `false` pour n'accepter que la connexion déléguée. |
+
+Renseignez `PUBLIC_BASE_URL` si l'application est derrière un proxy qui ne transmet pas
+`X-Forwarded-Proto` / `X-Forwarded-Host` : c'est l'adresse annoncée à la forge, et elle doit
+correspondre exactement à la redirect URI enregistrée.
+
+> La session dure 8 h comme avec un jeton personnel : le jeton de la forge, lui de courte durée, est
+> renouvelé en arrière-plan. Si la forge cesse de le renouveler, l'application propose simplement de
+> se reconnecter — un clic, sans rien à ressaisir. Se déconnecter révoque le jeton côté forge.
+
 ### Aperçu des modifications avant publication
 
 **Publier…** ouvre l'aperçu de ce qui partira sur la forge, rendu comme un diff de forge :
@@ -263,9 +316,14 @@ exactement ce que la publication écrira.
 **Paramètres du projet…** ouvre les réglages inscrits dans `.formatter.yml`, y compris pour un projet
 déjà configuré — c'est la seule façon de changer de schéma en cours de route.
 
-Modifiable : la **configuration de référence** (`config.id`) et la **branche ou le tag du schéma**
-(`config.ref`). Le **fichier généré** et son **format** ne sont proposés que si le schéma ne déclare
-pas ses sorties ; sinon ils sont affichés en lecture seule.
+Modifiable : le **schéma de référence** (`config.id`) et la **version du schéma** (`config.ref`). Le
+**fichier généré** et son **format** ne sont proposés que si le schéma ne déclare pas ses sorties ;
+sinon ils sont affichés en lecture seule.
+
+- **La version du schéma se choisit dans une liste** : les branches et les tags du dépôt qui héberge le
+  schéma — pas ceux du projet. « Version par défaut » suit ses évolutions, un tag y fige le projet. Une
+  version absente du dépôt est marquée *introuvable* sans être remplacée ; un dépôt injoignable laisse
+  la version saisissable à la main.
 
 - **Rien n'est envoyé sur la forge à l'enregistrement** : le nouveau manifeste part avec la prochaine
   publication. L'en-tête affiche « (paramètres à publier) » entre-temps.
@@ -459,6 +517,7 @@ Quelques comportements utiles :
 | `SESSION_SECRET` | Clé de chiffrement des sessions Git (AES‑256‑GCM). Sans elle, une clé éphémère est générée au démarrage | — | Fortement recommandé |
 | `SESSION_TTL_HOURS` | Durée de vie d'une session Git | `8` | Non |
 | `COOKIE_SECURE` | Attribut `Secure` du cookie : `auto`, `true` ou `false` | `auto` | Non |
+| `PUBLIC_BASE_URL` | Adresse publique de l'application, utilisée comme adresse de retour OAuth | Déduite des en‑têtes de la requête | Non |
 | `FORMATTER_WORK_BRANCH` | Branche de travail sur laquelle atterrissent toutes les éditions | `formatter` | Non |
 | `FORMATTER_MANIFEST_PATH` | Nom du fichier de configuration projet | `.formatter.yml` | Non |
 | `FORMATTER_LOCK_TTL_MS` | Expiration d'un verrou de champ abandonné | `120000` | Non |
@@ -1103,6 +1162,14 @@ app:
         name: GitLab Interne
         type: gitlab
         baseUrl: https://gitlab.example.com
+        # Bouton « Se connecter avec GitLab ». Le secret client vient d'un
+        # Secret : la déclaration, elle, devient un ConfigMap.
+        oauth:
+          clientId: abcdef0123456789
+          existingSecret:
+            name: formatter-oauth   # kubectl create secret generic formatter-oauth --from-literal=clientSecret=…
+            key: clientSecret       # défaut
+          scopes: [api]
         # false si le grant OAuth password est désactivé ou la 2FA imposée :
         # la connexion se fera alors uniquement par jeton personnel.
         allowPasswordLogin: true
@@ -1203,6 +1270,9 @@ helm install my-form ./helm -f my-providers.yaml
 | `app.gitProviders.session.existingSecret.name` / `.key` | Secret existant portant la clé (prioritaire) | `""` / `SESSION_SECRET` |
 | `app.gitProviders.session.ttlHours` | Durée de vie d'une session Git (heures) | `8` |
 | `app.gitProviders.session.cookieSecure` | `auto` \| `true` \| `false` | `auto` |
+| `app.gitProviders.providers[].oauth.clientId` | Identifiant de l'application OAuth déclarée sur la forge | — |
+| `app.gitProviders.providers[].oauth.existingSecret.name` / `.key` | Secret portant le secret client | `""` / `clientSecret` |
+| `app.gitProviders.publicBaseUrl` | Adresse publique servant d'adresse de retour OAuth | `""` (déduite de l'ingress) |
 | `app.gitProviders.workBranch` | Branche de travail recevant les éditions | `formatter` |
 | `app.gitProviders.manifestPath` | Nom du fichier de configuration projet | `.formatter.yml` |
 | `app.gitProviders.lockTtlMs` | Expiration d'un verrou de champ abandonné (ms) | `120000` |
@@ -1354,6 +1424,20 @@ distant.
 ```
 
 Chaque `id` s'utilise directement dans une adresse d'édition : `/edit/graph/local/app-infra`.
+
+### Lister les versions d'un schéma (`GET /api/branches`)
+
+Branches et tags du dépôt qui héberge un schéma, avec la branche déclarée par l'administrateur.
+
+| Paramètre | Type | Description |
+|---|---|---|
+| `config` | `string` | *(Optionnel)* ID de la configuration. Par défaut, la configuration par défaut. |
+
+```json
+{ "success": true, "branches": ["main", "feat/v3"], "tags": ["v2.3.0"], "defaultBranch": "main" }
+```
+
+`400` si la configuration n'est pas servie par Git, `404` si l'`id` demandé n'existe pas.
 
 ---
 
