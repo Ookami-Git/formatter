@@ -306,8 +306,8 @@ body.project-open #branch-selector-container {
   display: none !important;
 }
 
-/* L'identité du projet ouvert, sa branche de travail et son fichier généré
-   sont rendus par l'en-tête unique (voir `.hdr-context` dans style.css) : le
+/* L'identité du projet ouvert et sa branche de travail sont rendues par
+   l'en-tête unique (voir `.hdr-context` dans style.css) : le
    projet n'a plus sa propre barre d'outils, et son état passe par la zone de
    messages commune (`.notice`). */
 

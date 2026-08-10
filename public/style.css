@@ -179,7 +179,7 @@ body {
   color: var(--color-primary-hover);
 }
 
-/* Une seule ligne de contexte : branches, fichier généré, schéma, source. */
+/* Une seule ligne de contexte : branches, schéma, source. */
 .hdr-meta {
   font-size: 0.74rem;
   color: var(--text-muted);

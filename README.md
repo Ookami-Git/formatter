@@ -156,7 +156,7 @@ vue (**Formulaire** / **Graphique**), les actions (action du moment, puis menu *
 | Élément | Rôle |
 |---|---|
 | Flèche de retour | Revient à l'accueil et referme le projet ouvert. |
-| Ligne de contexte | Projet ouvert : `branche source → branche de travail`, fichier généré et schéma. Hors projet : le fichier de schéma et sa provenance. |
+| Ligne de contexte | Projet ouvert : `branche source → branche de travail` et schéma. Hors projet : le fichier de schéma et sa provenance. |
 | Bulles de présence | Utilisateurs actuellement sur le même projet. |
 | **Publier…** | Projet Git ouvert : aperçu des modifications, puis commit et push. |
 | **Écrire dans le dépôt…** | Prend la même place après la lecture d'un dépôt non déclaré. |
@@ -201,7 +201,8 @@ départs sans projet déclaré.
 4. Si `.formatter.yml` est absent, un assistant le prépare : **quel schéma** le projet suit et **quelle
    version** de ce schéma, choisie dans la liste des branches et tags de son dépôt. Sinon le formulaire
    est chargé avec le bon schéma et les valeurs des sessions précédentes.
-5. Éditer normalement. L'en-tête affiche `source → formatter` et le fichier généré.
+5. Éditer normalement. L'en-tête affiche `source → formatter`. Les fichiers produits se lisent dans
+   les onglets d'aperçu.
 6. **Publier…** affiche le diff exact qui sera poussé, puis commite, pousse sur la branche de travail
    et propose le lien de création de merge request.
 

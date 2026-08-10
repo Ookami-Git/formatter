@@ -1413,9 +1413,9 @@
    * ================================================================ */
 
   /**
-   * Le projet ouvert n'a plus sa propre barre : son nom, sa branche de travail
-   * et son fichier généré sont écrits par l'en-tête unique, qui vient les
-   * chercher ici (`FormatterProjects.identity`). `project-open` sur le corps du
+   * Le projet ouvert n'a plus sa propre barre : son nom et ses branches sont
+   * écrits par l'en-tête unique, qui vient les chercher ici
+   * (`FormatterProjects.identity`). `project-open` sur le corps du
    * document suffit à faire apparaître ce qui ne concerne qu'un projet — le
    * bouton « Publier… », le bloc « Projet Git » du menu — et à faire disparaître
    * les sélecteurs de schéma, imposé par `.formatter.yml`.
@@ -1438,32 +1438,15 @@
       pending = ' <span title="Paramètres modifiés côté serveur, pas encore publiés sur la forge">(paramètres à publier)</span>';
     }
 
+    // Les fichiers générés ne sont pas de l'identité : le schéma peut en produire
+    // plusieurs, et leurs chemins dépendent des valeurs saisies. Nommer le premier
+    // n'apprenait rien et cachait les autres — ce sont les onglets d'aperçu et
+    // l'aperçu de publication qui les listent.
     return {
       name: state.project.label || state.project.name,
       url: state.project.webUrl || '',
-      meta:
-        `<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>${pending}`
-        + `<span class="hdr-dot">•</span>${renderOutputsLabel()}`
+      meta: `<code>${escapeHtml(state.sourceBranch)}</code> → <code>${escapeHtml(state.workBranch)}</code>${pending}`
     };
-  }
-
-  /**
-   * Les fichiers du projet, en une ligne.
-   *
-   * Le relevé de `.formatter.yml` est vide tant qu'un schéma dont les chemins
-   * dépendent des valeurs n'a rien publié : la ligne le dit plutôt que de laisser
-   * un blanc.
-   */
-  function renderOutputsLabel() {
-    const paths = state.manifest.outputs.map(output => output.path).filter(Boolean);
-
-    if (paths.length === 0) {
-      return '<span title="Les fichiers sont déclarés par le schéma et seront écrits à la première publication">'
-        + 'fichiers du schéma</span>';
-    }
-
-    const extra = paths.length > 1 ? ` +${paths.length - 1}` : '';
-    return `<span title="${escapeHtml(paths.join('\n'))}">${escapeHtml(paths[0])}${extra}</span>`;
   }
 
   // Bande de message commune à toute l'application, sous l'en-tête.
