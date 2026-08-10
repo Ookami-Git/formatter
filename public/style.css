@@ -1,21 +1,97 @@
-/* Modern CSS Reset & Variable System */
+/* ══════════════════════════════════════════════════════════════════════════
+   SOCLE : jetons de thème
+
+   Deux thèmes, une seule feuille de style. Aucune règle de l'application
+   n'écrit une couleur en clair : elle nomme un jeton, et seul ce bloc décide
+   de sa valeur.
+
+   Deux familles de jetons, et la distinction compte :
+
+   - les `--rgb-*` sont des **canaux** : un triplet r,g,b sans opacité, écrit
+     sur place par `rgba(var(--rgb-accent), 0.15)`. Une teinte posée sur une
+     surface change de base d'un thème à l'autre, jamais de force : les
+     opacités restent donc dans les règles, seul le triplet bascule ici.
+   - les autres sont des couleurs complètes, pour ce qui ne se dose pas :
+     texte, fonds pleins, ombres.
+
+   Le thème clair ne redéfinit que ce qui doit changer, plus bas. Ce qui n'y
+   figure pas — géométrie, transitions, couleurs de marque — vaut pour les deux.
+   ══════════════════════════════════════════════════════════════════════════ */
 :root {
   color-scheme: dark;
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: 'Fira Code', monospace;
-  
+
+  /* ── Canaux : voiles posés sur une surface ── */
+  --rgb-tint: 255, 255, 255;        /* éclaircit le fond : relief, bordures */
+  --rgb-scrim: 0, 0, 0;             /* voile des modales et tiroirs */
+  --rgb-shadow: 0, 0, 0;            /* ombres portées */
+
+  /* ── Canaux : surfaces ── */
+  --rgb-base: 9, 13, 22;            /* fond de l'application */
+  --rgb-surface: 17, 24, 39;        /* cartes et panneaux */
+  --rgb-surface-hover: 23, 33, 53;
+  --rgb-panel: 13, 18, 30;          /* panneaux flottants opaques */
+
+  /* ── Canaux : couleurs de sens ── */
+  --rgb-accent: 99, 102, 241;
+  --rgb-accent-deep: 79, 70, 229;
+  --rgb-accent-mid: 129, 140, 248;
+  --rgb-accent-soft: 165, 180, 252;
+  --rgb-info: 59, 130, 246;
+  --rgb-danger: 239, 68, 68;
+  --rgb-danger-soft: 252, 165, 165;
+  --rgb-success: 16, 185, 129;
+  --rgb-warning: 245, 158, 11;
+  --rgb-muted: 156, 163, 175;
+  --rgb-slate: 148, 163, 184;
+
   /* Color Palette (Deep Slate & Cobalt/Indigo Accent) */
   --bg-app: #090d16;
-  --bg-card: rgba(17, 24, 39, 0.75);
-  --bg-card-hover: rgba(23, 33, 53, 0.85);
-  --border-color: rgba(255, 255, 255, 0.08);
+  --bg-card: rgba(var(--rgb-surface), 0.75);
+  --bg-card-hover: rgba(var(--rgb-surface-hover), 0.85);
+  --border-color: rgba(var(--rgb-tint), 0.08);
   --border-focus: #6366f1;
-  --focus-glow: rgba(99, 102, 241, 0.15);
-  
+  --focus-glow: rgba(var(--rgb-accent), 0.15);
+
+  /* Fonds pleins : ce que le navigateur ne peut pas composer (listes natives
+     d'un <select>, panneaux flottants, colonne de code). */
+  --bg-deep: #090c15;               /* fond du code généré */
+  --bg-panel: #0b0f19;              /* colonne de sortie */
+  --bg-elevated: #0f172a;           /* options natives d'un <select> */
+  --bg-menu: #111827;               /* menus et surcouches flottantes */
+
+  /* Creux : une zone en retrait à l'intérieur d'une carte. */
+  --bg-recess-soft: rgba(0, 0, 0, 0.2);
+  --bg-recess: rgba(0, 0, 0, 0.35);
+  --bg-recess-strong: rgba(0, 0, 0, 0.4);
+
   --text-main: #f3f4f6;
   --text-muted: #9ca3af;
   --text-inverse: #090d16;
-  
+
+  /* Textes de sens : lisibles sur le fond de leur propre teinte. */
+  --text-accent: #a5b4fc;
+  --text-accent-soft: #c7d2fe;
+  --text-accent-strong: #fff;
+  --text-info: #60a5fa;
+  --text-danger: #f87171;
+  --text-danger-soft: #fca5a5;
+  --text-danger-pale: #fecaca;
+  --text-danger-bright: #fee2e2;
+  --text-success: #34d399;
+  --text-success-soft: #6ee7b7;
+  --text-success-pale: #d1fae5;
+  --text-warning: #fbbf24;
+  --text-warning-soft: #fcd34d;
+  --text-warning-pale: #fed7aa;
+
+  /* Deux constantes, et non des jetons de thème : un aplat saturé garde la même
+     couleur dans les deux thèmes, donc le texte qui s'y pose aussi. Le contraire
+     donnerait de l'indigo foncé sur de l'indigo. */
+  --text-on-solid: #fff;            /* sur un aplat indigo, rouge ou vert */
+  --text-on-warning: #0b0f19;       /* sur un aplat ambre, trop clair pour du blanc */
+
   --color-primary: #4f46e5;
   --color-primary-hover: #6366f1;
   --color-secondary: #374151;
@@ -23,17 +99,96 @@
   --color-danger: #ef4444;
   --color-danger-hover: #f87171;
   --color-success: #10b981;
-  
+  --color-warning: #f59e0b;
+
   --radius-lg: 16px;
   --radius-md: 12px;
   --radius-sm: 8px;
-  
-  --shadow-sm: 0 2px 8px -2px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 8px 30px -10px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
-  
+
+  --shadow-sm: 0 2px 8px -2px rgba(var(--rgb-shadow), 0.25);
+  --shadow-md: 0 8px 30px -10px rgba(var(--rgb-shadow), 0.4);
+  --shadow-lg: 0 16px 40px -12px rgba(var(--rgb-shadow), 0.6);
+
   --transition-fast: 0.15s cubic-bezier(0.16, 1, 0.3, 1);
   --transition-normal: 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Thème clair ──
+   Le voile s'inverse : sur un fond sombre une zone se distingue en
+   s'éclaircissant, sur un fond clair en s'assombrissant. Les opacités écrites
+   dans les règles restent les mêmes ; seul le triplet change de côté.
+
+   Les textes de sens ne s'inversent pas, ils se foncent : un indigo 300 qui
+   se lit sur du bleu nuit disparaît sur du blanc.
+
+   Un seul sélecteur, et pas de `prefers-color-scheme` ici : le thème du système
+   est résolu en amont par `theme.js`, qui inscrit toujours `data-theme` sur
+   <html> avant le premier rendu. Une préférence système et un choix explicite
+   arrivent donc au même endroit, et cette liste de valeurs n'existe qu'une fois. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --rgb-tint: 15, 23, 42;
+  --rgb-scrim: 15, 23, 42;
+  --rgb-shadow: 100, 116, 139;
+
+  --rgb-base: 255, 255, 255;
+  --rgb-surface: 255, 255, 255;
+  --rgb-surface-hover: 241, 245, 249;
+  --rgb-panel: 255, 255, 255;
+
+  --rgb-accent-mid: 79, 70, 229;
+  --rgb-accent-soft: 67, 56, 202;
+  --rgb-danger-soft: 185, 28, 28;
+  --rgb-muted: 100, 116, 139;
+  --rgb-slate: 100, 116, 139;
+
+  --bg-app: #f4f6fb;
+  --bg-card: rgba(var(--rgb-surface), 0.85);
+  --bg-card-hover: rgba(var(--rgb-surface-hover), 0.95);
+  --border-color: rgba(var(--rgb-tint), 0.13);
+  --border-focus: #4f46e5;
+
+  --bg-deep: #ffffff;
+  --bg-panel: #f8fafc;
+  --bg-elevated: #ffffff;
+  --bg-menu: #ffffff;
+
+  --bg-recess-soft: rgba(15, 23, 42, 0.03);
+  --bg-recess: rgba(15, 23, 42, 0.045);
+  --bg-recess-strong: rgba(15, 23, 42, 0.055);
+
+  --text-main: #0f172a;
+  --text-muted: #5a6678;
+  --text-inverse: #ffffff;
+
+  --text-accent: #4338ca;
+  --text-accent-soft: #4f46e5;
+  --text-accent-strong: #312e81;
+  --text-info: #1d4ed8;
+  --text-danger: #dc2626;
+  --text-danger-soft: #b91c1c;
+  --text-danger-pale: #991b1b;
+  --text-danger-bright: #7f1d1d;
+  --text-success: #047857;
+  --text-success-soft: #059669;
+  --text-success-pale: #065f46;
+  --text-warning: #b45309;
+  --text-warning-soft: #92400e;
+  --text-warning-pale: #9a3412;
+
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-secondary: #e2e8f0;
+  --color-secondary-hover: #cbd5e1;
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-success: #059669;
+  --color-warning: #d97706;
+
+  --shadow-sm: 0 2px 8px -2px rgba(var(--rgb-shadow), 0.22);
+  --shadow-md: 0 8px 30px -10px rgba(var(--rgb-shadow), 0.3);
+  --shadow-lg: 0 16px 40px -12px rgba(var(--rgb-shadow), 0.38);
 }
 
 /* Base Styles */
@@ -52,8 +207,8 @@ body {
   flex-direction: column;
   overflow-x: hidden;
   background-image: 
-    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.12) 0px, transparent 50%),
-    radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.08) 0px, transparent 50%);
+    radial-gradient(at 0% 0%, rgba(var(--rgb-accent), 0.12) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(var(--rgb-info), 0.08) 0px, transparent 50%);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
@@ -88,7 +243,7 @@ body {
 .app-header {
   position: relative;
   z-index: 90;
-  background: rgba(9, 13, 22, 0.8);
+  background: rgba(var(--rgb-base), 0.8);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-color);
@@ -118,7 +273,7 @@ body {
   height: 32px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--rgb-tint), 0.04);
   color: var(--text-muted);
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -132,7 +287,7 @@ body {
 .hdr-back:hover {
   background: var(--bg-card-hover);
   color: var(--text-main);
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(var(--rgb-tint), 0.16);
 }
 
 .hdr-identity {
@@ -150,7 +305,7 @@ body {
   font-size: 15px;
   line-height: 1;
   flex-shrink: 0;
-  filter: drop-shadow(0 2px 8px rgba(99, 102, 241, 0.35));
+  filter: drop-shadow(0 2px 8px rgba(var(--rgb-accent), 0.35));
 }
 
 .hdr-title-line h1 {
@@ -193,11 +348,11 @@ body {
   font-size: 0.7rem;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--rgb-tint), 0.06);
 }
 
 .hdr-meta strong {
-  color: #c7d2fe;
+  color: var(--text-accent-soft);
   font-weight: 600;
 }
 
@@ -216,7 +371,7 @@ body {
   padding: 0 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--rgb-tint), 0.04);
 }
 
 .hdr-picker label {
@@ -230,7 +385,7 @@ body {
   max-width: 200px;
   padding-right: 18px;
   border: none;
-  color: #a5b4fc;
+  color: var(--text-accent);
   font-family: var(--font-sans);
   font-size: 0.78rem;
   font-weight: 600;
@@ -240,8 +395,14 @@ body {
   background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23a5b4fc'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2.5' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E") no-repeat right center / 13px;
 }
 
+/* Le chevron est une image, pas du texte : sa couleur ne suit pas le jeton.
+   L'indigo pâle qui se détache sur le bleu nuit s'efface sur un fond clair. */
+:root[data-theme="light"] .hdr-picker-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%234338ca'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2.5' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+}
+
 .hdr-picker-input option {
-  background: #0f172a;
+  background: var(--bg-elevated);
   color: var(--text-main);
 }
 
@@ -251,6 +412,52 @@ body {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+/* ── Thème ──
+   Le bouton porte les trois icônes ; `data-theme-state` désigne celle qui se
+   montre. Rien n'est construit en JavaScript : le thème est déjà appliqué au
+   premier rendu, l'icône doit l'être aussi. */
+.hdr-theme {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: rgba(var(--rgb-tint), 0.04);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.hdr-theme:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+  border-color: rgba(var(--rgb-tint), 0.16);
+}
+
+.hdr-theme-icon {
+  display: none;
+  width: 17px;
+  height: 17px;
+}
+
+.hdr-theme[data-theme-state="system"] .hdr-theme-icon[data-for="system"],
+.hdr-theme[data-theme-state="light"] .hdr-theme-icon[data-for="light"],
+.hdr-theme[data-theme-state="dark"] .hdr-theme-icon[data-for="dark"] {
+  display: block;
+}
+
+/* Un choix explicite se voit : le bouton porte la couleur d'accent tant que le
+   thème du système n'est plus suivi. */
+.hdr-theme[data-theme-state="light"],
+.hdr-theme[data-theme-state="dark"] {
+  color: var(--text-accent);
+  border-color: rgba(var(--rgb-accent), 0.3);
+  background: rgba(var(--rgb-accent), 0.1);
 }
 
 /* ── Menu « … » : le reste des actions, chacune avec sa phrase ── */
@@ -266,7 +473,7 @@ body {
   height: 32px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--rgb-tint), 0.04);
   color: var(--text-muted);
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -281,7 +488,7 @@ body {
 .hdr-menu-trigger[aria-expanded="true"] {
   background: var(--bg-card-hover);
   color: var(--text-main);
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(var(--rgb-tint), 0.16);
 }
 
 .hdr-menu-panel {
@@ -292,8 +499,8 @@ body {
   width: 340px;
   padding: 6px;
   border-radius: var(--radius-md);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #111827;
+  border: 1px solid rgba(var(--rgb-tint), 0.12);
+  background: var(--bg-menu);
   box-shadow: var(--shadow-lg);
   animation: fadeIn var(--transition-fast) ease-out;
 }
@@ -330,7 +537,7 @@ body {
 }
 
 .hdr-menu-item:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--rgb-tint), 0.06);
 }
 
 .hdr-menu-item:disabled {
@@ -352,7 +559,7 @@ body {
 }
 
 .hdr-menu-item:hover .hdr-menu-item-icon {
-  color: #a5b4fc;
+  color: var(--text-accent);
 }
 
 .hdr-menu-item-name {
@@ -376,7 +583,7 @@ body {
 }
 
 .hdr-menu-item.is-danger:hover {
-  background: rgba(239, 68, 68, 0.12);
+  background: rgba(var(--rgb-danger), 0.12);
 }
 
 .hdr-menu-sep {
@@ -462,8 +669,8 @@ body.home-active .app-header {
 }
 
 .status-dot.orange {
-  background-color: #f59e0b;
-  box-shadow: 0 0 8px #f59e0b;
+  background-color: var(--color-warning);
+  box-shadow: 0 0 8px var(--color-warning);
 }
 
 /* Buttons */
@@ -486,11 +693,12 @@ body.home-active .app-header {
 
 .btn-primary {
   background-color: var(--color-primary);
+  color: var(--text-on-solid);
 }
 
 .btn-primary:hover {
   background-color: var(--color-primary-hover);
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 4px 12px rgba(var(--rgb-accent), 0.3);
   transform: translateY(-1px);
 }
 
@@ -505,11 +713,12 @@ body.home-active .app-header {
 
 .btn-danger {
   background-color: var(--color-danger);
+  color: var(--text-on-solid);
 }
 
 .btn-danger:hover {
   background-color: var(--color-danger-hover);
-  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.2);
+  box-shadow: 0 4px 12px rgba(var(--rgb-danger), 0.2);
 }
 
 .btn-sm {
@@ -520,7 +729,8 @@ body.home-active .app-header {
 
 .btn-copied {
   background-color: var(--color-success) !important;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+  color: var(--text-on-solid) !important;
+  box-shadow: 0 4px 12px rgba(var(--rgb-success), 0.3);
 }
 
 .btn:disabled {
@@ -566,7 +776,7 @@ body.home-active .app-header {
 }
 
 .panel:hover {
-  border-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(var(--rgb-tint), 0.12);
 }
 
 .panel-header {
@@ -576,7 +786,7 @@ body.home-active .app-header {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  background: rgba(255, 255, 255, 0.01);
+  background: rgba(var(--rgb-tint), 0.01);
 }
 
 .panel-header h2 {
@@ -671,7 +881,7 @@ body.home-active .app-header {
 
 /* Inputs, Select, Textarea */
 .form-control {
-  background-color: rgba(255, 255, 255, 0.03);
+  background-color: rgba(var(--rgb-tint), 0.03);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   color: var(--text-main);
@@ -685,7 +895,7 @@ body.home-active .app-header {
 
 .form-control:focus {
   border-color: var(--border-focus);
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: rgba(var(--rgb-tint), 0.05);
   box-shadow: 0 0 0 3px var(--focus-glow);
 }
 
@@ -708,7 +918,7 @@ select.form-control optgroup,
 .select-sm optgroup,
 .graph-output-select option,
 .graph-output-select optgroup {
-  background-color: #0f172a; /* Fond sombre ardoise */
+  background-color: var(--bg-elevated); /* Fond sombre ardoise */
   color: var(--text-main);   /* Texte clair */
 }
 
@@ -718,14 +928,14 @@ select.form-control optgroup,
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
   transition: all var(--transition-fast);
 }
 
 .switch-container:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--rgb-tint), 0.04);
 }
 
 .switch-label-wrapper {
@@ -768,14 +978,15 @@ select.form-control optgroup,
   width: 16px;
   left: 3px;
   bottom: 3px;
-  background-color: var(--text-main);
+  background-color: var(--text-on-solid);
+  box-shadow: 0 1px 3px rgba(var(--rgb-shadow), 0.4);
   transition: .2s;
   border-radius: 50%;
 }
 
 input:checked + .slider {
   background-color: var(--color-primary);
-  border-color: rgba(99, 102, 241, 0.5);
+  border-color: rgba(var(--rgb-accent), 0.5);
 }
 
 input:focus + .slider {
@@ -789,7 +1000,7 @@ input:checked + .slider:before {
 /* Nested Object Panel */
 .nested-object-card {
   border: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.01);
+  background: rgba(var(--rgb-tint), 0.01);
   border-radius: var(--radius-md);
   padding: 16px;
   display: flex;
@@ -825,7 +1036,7 @@ input:checked + .slider:before {
 
 .array-item-card {
   position: relative;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   padding: 16px;
@@ -879,7 +1090,7 @@ input:checked + .slider:before {
 
 .btn-remove-item:hover {
   color: var(--color-danger);
-  background-color: rgba(239, 68, 68, 0.1);
+  background-color: rgba(var(--rgb-danger), 0.1);
 }
 
 .btn-duplicate-item {
@@ -897,7 +1108,7 @@ input:checked + .slider:before {
 
 .btn-duplicate-item:hover {
   color: var(--color-primary-hover);
-  background-color: rgba(99, 102, 241, 0.1);
+  background-color: rgba(var(--rgb-accent), 0.1);
 }
 
 .array-empty-state {
@@ -913,7 +1124,7 @@ input:checked + .slider:before {
 .panel-output {
   display: flex;
   flex-direction: column;
-  background-color: #0b0f19;
+  background-color: var(--bg-panel);
 }
 
 .output-controls {
@@ -923,7 +1134,7 @@ input:checked + .slider:before {
 }
 
 .format-toggle {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--rgb-tint), 0.03);
   padding: 2px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
@@ -949,8 +1160,8 @@ input:checked + .slider:before {
 
 .toggle-btn.active {
   background: var(--color-primary);
-  color: var(--text-main);
-  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.4);
+  color: var(--text-on-solid);
+  box-shadow: 0 2px 6px rgba(var(--rgb-accent-deep), 0.4);
 }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -965,7 +1176,7 @@ input:checked + .slider:before {
 
 .output-tab-bar {
   display: flex;
-  background: rgba(255, 255, 255, 0.01);
+  background: rgba(var(--rgb-tint), 0.01);
   border-bottom: 1px solid var(--border-color);
   padding: 0 12px;
   gap: 2px;
@@ -996,13 +1207,13 @@ input:checked + .slider:before {
 
 .output-tab:hover {
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
 }
 
 .output-tab.active {
-  color: #a5b4fc;
+  color: var(--text-accent);
   border-bottom-color: var(--color-primary-hover);
-  background: rgba(99, 102, 241, 0.04);
+  background: rgba(var(--rgb-accent), 0.04);
 }
 
 .output-tab-head {
@@ -1068,18 +1279,18 @@ input:checked + .slider:before {
   flex: 0 0 auto;
   padding: 20px 24px;
   border-bottom: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
   border-left: 3px solid var(--text-muted);
 }
 
 .output-notice-skipped {
-  border-left-color: #f59e0b;
-  background: rgba(245, 158, 11, 0.06);
+  border-left-color: var(--color-warning);
+  background: rgba(var(--rgb-warning), 0.06);
 }
 
 .output-notice-invalid {
   border-left-color: var(--color-danger);
-  background: rgba(239, 68, 68, 0.07);
+  background: rgba(var(--rgb-danger), 0.07);
 }
 
 .output-notice-body {
@@ -1105,7 +1316,7 @@ input:checked + .slider:before {
   font-family: var(--font-mono);
   font-size: 0.76rem;
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--rgb-tint), 0.06);
   border: 1px solid var(--border-color);
   border-radius: 4px;
   padding: 1px 6px;
@@ -1118,7 +1329,7 @@ input:checked + .slider:before {
 /* Chemin inexploitable — interpolation vide, remontée de répertoire : rien ne
    sera publié tant qu'il n'est pas corrigé. */
 .output-tab.is-invalid .output-tab-path {
-  color: var(--color-danger, #f87171);
+  color: var(--color-danger, var(--text-danger));
   opacity: 1;
 }
 
@@ -1134,7 +1345,7 @@ body.outputs-declared .graph-output-setting {
 }
 
 .graph-output-select {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--rgb-tint), 0.03);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   color: var(--text-main);
@@ -1149,7 +1360,7 @@ body.outputs-declared .graph-output-setting {
 .code-viewer-body {
   padding: 0;
   position: relative;
-  background-color: #090c15;
+  background-color: var(--bg-deep);
   display: flex;
   flex-direction: column;
 }
@@ -1178,6 +1389,72 @@ code[class*="language-"] {
   text-shadow: none !important;
 }
 
+/* La coloration syntaxique vient d'une feuille tierce (`lib/prism.css`) taillée
+   pour un fond sombre : ses jaunes et ses verts pâles s'effacent sur du blanc.
+   La feuille livrée n'est pas retouchée — le thème clair repeint ses jetons. */
+:root[data-theme="light"] code[class*="language-"],
+:root[data-theme="light"] pre[class*="language-"] {
+  color: #334155;
+}
+
+:root[data-theme="light"] .token.block-comment,
+:root[data-theme="light"] .token.cdata,
+:root[data-theme="light"] .token.comment,
+:root[data-theme="light"] .token.doctype,
+:root[data-theme="light"] .token.prolog {
+  color: #7c8798;
+}
+
+:root[data-theme="light"] .token.punctuation {
+  color: #475569;
+}
+
+:root[data-theme="light"] .token.attr-name,
+:root[data-theme="light"] .token.deleted,
+:root[data-theme="light"] .token.namespace,
+:root[data-theme="light"] .token.tag {
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .token.function-name {
+  color: #1d4ed8;
+}
+
+:root[data-theme="light"] .token.boolean,
+:root[data-theme="light"] .token.function,
+:root[data-theme="light"] .token.number {
+  color: #b45309;
+}
+
+:root[data-theme="light"] .token.class-name,
+:root[data-theme="light"] .token.constant,
+:root[data-theme="light"] .token.property,
+:root[data-theme="light"] .token.symbol {
+  color: #9a3412;
+}
+
+:root[data-theme="light"] .token.atrule,
+:root[data-theme="light"] .token.builtin,
+:root[data-theme="light"] .token.important,
+:root[data-theme="light"] .token.keyword,
+:root[data-theme="light"] .token.selector {
+  color: #7e22ce;
+}
+
+:root[data-theme="light"] .token.attr-value,
+:root[data-theme="light"] .token.char,
+:root[data-theme="light"] .token.regex,
+:root[data-theme="light"] .token.string,
+:root[data-theme="light"] .token.variable {
+  color: #047857;
+}
+
+:root[data-theme="light"] .token.entity,
+:root[data-theme="light"] .token.operator,
+:root[data-theme="light"] .token.url {
+  color: #0f766e;
+}
+
 /* Custom Scrollbar for premium feel */
 ::-webkit-scrollbar {
   width: 8px;
@@ -1189,17 +1466,17 @@ code[class*="language-"] {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--rgb-tint), 0.1);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(var(--rgb-tint), 0.2);
 }
 
 /* ── Pied de page : une ligne, trois informations, aucun bouton ── */
 .app-footer {
-  background: rgba(9, 13, 22, 0.9);
+  background: rgba(var(--rgb-base), 0.9);
   border-top: 1px solid var(--border-color);
   padding: 6px 24px;
   font-size: 0.72rem;
@@ -1215,7 +1492,7 @@ code[class*="language-"] {
 .footer-source {
   font-family: var(--font-mono);
   font-size: 0.68rem;
-  color: rgba(165, 180, 252, 0.7);
+  color: rgba(var(--rgb-accent-soft), 0.7);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1225,9 +1502,9 @@ code[class*="language-"] {
   margin-left: auto;
   flex-shrink: 0;
   padding: 1px 7px;
-  border: 1px solid rgba(165, 180, 252, 0.25);
+  border: 1px solid rgba(var(--rgb-accent-soft), 0.25);
   border-radius: 999px;
-  color: #a5b4fc;
+  color: var(--text-accent);
   font-family: var(--font-mono);
   font-size: 0.68rem;
 }
@@ -1247,7 +1524,7 @@ code[class*="language-"] {
 .spinner {
   width: 36px;
   height: 36px;
-  border: 3px solid rgba(255, 255, 255, 0.05);
+  border: 3px solid rgba(var(--rgb-tint), 0.05);
   border-top-color: var(--color-primary);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -1276,8 +1553,8 @@ code[class*="language-"] {
   padding: 24px;
   background-color: var(--bg-app);
   background-image:
-    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.12) 0px, transparent 50%),
-    radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.08) 0px, transparent 50%);
+    radial-gradient(at 0% 0%, rgba(var(--rgb-accent), 0.12) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(var(--rgb-info), 0.08) 0px, transparent 50%);
 }
 
 .boot-loader-inner {
@@ -1353,7 +1630,7 @@ code[class*="language-"] {
 /* Tabs Bar Styling */
 .tab-bar-container {
   display: flex;
-  background: rgba(255, 255, 255, 0.01);
+  background: rgba(var(--rgb-tint), 0.01);
   border-bottom: 1px solid var(--border-color);
   padding: 0 16px;
   gap: 4px;
@@ -1381,13 +1658,13 @@ code[class*="language-"] {
 
 .tab-btn:hover {
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
 }
 
 .tab-btn.active {
-  color: #a5b4fc;
+  color: var(--text-accent);
   border-bottom-color: var(--color-primary-hover);
-  background: rgba(99, 102, 241, 0.04);
+  background: rgba(var(--rgb-accent), 0.04);
   font-weight: 600;
 }
 
@@ -1396,7 +1673,7 @@ code[class*="language-"] {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(var(--rgb-scrim), 0.65);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   animation: fadeIn var(--transition-fast) ease-out;
@@ -1410,10 +1687,10 @@ code[class*="language-"] {
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(760px, calc(100vw - 32px));
-  background: rgba(13, 18, 30, 0.98);
+  background: rgba(var(--rgb-panel), 0.98);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 24px 64px rgba(var(--rgb-shadow), 0.65);
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 64px);
@@ -1470,7 +1747,7 @@ code[class*="language-"] {
   font-size: 0.82rem;
   line-height: 1.5;
   color: var(--text-main);
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--bg-recess-strong);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   resize: vertical;
@@ -1496,28 +1773,28 @@ code[class*="language-"] {
   font-size: 0.75rem;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--rgb-tint), 0.05);
   border: 1px solid var(--border-color);
-  color: #a5b4fc;
+  color: var(--text-accent);
   cursor: help;
 }
 
 .source-tag.source-local {
-  color: #60a5fa;
-  background: rgba(59, 130, 246, 0.08);
-  border-color: rgba(59, 130, 246, 0.2);
+  color: var(--text-info);
+  background: rgba(var(--rgb-info), 0.08);
+  border-color: rgba(var(--rgb-info), 0.2);
 }
 
 .source-tag.source-git {
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.08);
-  border-color: rgba(16, 185, 129, 0.2);
+  color: var(--text-success);
+  background: rgba(var(--rgb-success), 0.08);
+  border-color: rgba(var(--rgb-success), 0.2);
 }
 
 .select-sm {
   background-color: transparent !important;
   border: none !important;
-  color: #a5b4fc !important;
+  color: var(--text-accent) !important;
   font-weight: 600;
   cursor: pointer;
   outline: none;
@@ -1536,12 +1813,12 @@ code[class*="language-"] {
 /* Invalid input state: red border + subtle glow */
 .form-control.input-invalid {
   border-color: var(--color-danger) !important;
-  background-color: rgba(239, 68, 68, 0.04) !important;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12) !important;
+  background-color: rgba(var(--rgb-danger), 0.04) !important;
+  box-shadow: 0 0 0 3px rgba(var(--rgb-danger), 0.12) !important;
 }
 
 .form-control.input-invalid:focus {
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2) !important;
+  box-shadow: 0 0 0 3px rgba(var(--rgb-danger), 0.2) !important;
 }
 
 /* Error message below the field */
@@ -1583,9 +1860,9 @@ code[class*="language-"] {
   font-size: 0.68rem;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(99, 102, 241, 0.12);
-  color: #a5b4fc;
-  border: 1px solid rgba(99, 102, 241, 0.2);
+  background: rgba(var(--rgb-accent), 0.12);
+  color: var(--text-accent);
+  border: 1px solid rgba(var(--rgb-accent), 0.2);
   cursor: help;
   margin-left: 4px;
   vertical-align: middle;
@@ -1609,7 +1886,7 @@ code[class*="language-"] {
 }
 
 .form-label-container.collapsible:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--rgb-tint), 0.04);
 }
 
 .form-label-container.collapsible:hover .form-label {
@@ -1641,10 +1918,10 @@ code[class*="language-"] {
   text-overflow: ellipsis;
   max-width: 450px;
   pointer-events: none;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--rgb-tint), 0.03);
   padding: 2px 8px;
   border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(var(--rgb-tint), 0.02);
   display: none; /* Only show when collapsed */
 }
 
@@ -1712,7 +1989,7 @@ code[class*="language-"] {
 /* Adjust card border when collapsed to look like a neat row */
 .array-item-card.is-collapsed {
   padding: 10px 16px;
-  background: rgba(255, 255, 255, 0.01);
+  background: rgba(var(--rgb-tint), 0.01);
 }
 
 .array-item-card.is-collapsed .array-item-header {
@@ -1729,16 +2006,16 @@ code[class*="language-"] {
 /* Écriture vers un dépôt non déclaré : c'est l'action qui compte dans l'en-tête
    quand un tel dépôt a été lu — l'import manuel reste un bouton discret. */
 #btn-push-repo {
-  border-color: rgba(99, 102, 241, 0.35);
-  background-color: rgba(99, 102, 241, 0.08);
-  color: #c7d2fe;
+  border-color: rgba(var(--rgb-accent), 0.35);
+  background-color: rgba(var(--rgb-accent), 0.08);
+  color: var(--text-accent-soft);
 }
 
 #btn-push-repo:hover {
-  background-color: rgba(99, 102, 241, 0.16);
-  border-color: rgba(99, 102, 241, 0.6);
-  color: #fff;
-  box-shadow: 0 0 12px rgba(99, 102, 241, 0.15);
+  background-color: rgba(var(--rgb-accent), 0.16);
+  border-color: rgba(var(--rgb-accent), 0.6);
+  color: var(--text-accent-strong);
+  box-shadow: 0 0 12px rgba(var(--rgb-accent), 0.15);
 }
 
 .loading-spin {
@@ -1777,7 +2054,7 @@ code[class*="language-"] {
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--rgb-tint), 0.03);
   font-size: 0.78rem;
   color: var(--text-main);
   cursor: pointer;
@@ -1785,7 +2062,7 @@ code[class*="language-"] {
 }
 
 .radio-choice:hover {
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(var(--rgb-tint), 0.18);
 }
 
 .radio-choice input {
@@ -1794,8 +2071,8 @@ code[class*="language-"] {
 }
 
 .radio-choice:has(input:checked) {
-  border-color: rgba(99, 102, 241, 0.5);
-  background: rgba(99, 102, 241, 0.1);
+  border-color: rgba(var(--rgb-accent), 0.5);
+  background: rgba(var(--rgb-accent), 0.1);
 }
 
 .radio-choice code {
@@ -1803,7 +2080,7 @@ code[class*="language-"] {
   font-size: 0.72rem;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--rgb-tint), 0.06);
 }
 
 .modal-actions-row {
@@ -1839,13 +2116,13 @@ code[class*="language-"] {
 
 .sync-import-tab-btn:hover {
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
 }
 
 .sync-import-tab-btn.active {
-  color: #a5b4fc;
+  color: var(--text-accent);
   border-bottom-color: var(--color-primary-hover);
-  background: rgba(99, 102, 241, 0.04);
+  background: rgba(var(--rgb-accent), 0.04);
   font-weight: 600;
 }
 
@@ -1871,7 +2148,7 @@ code[class*="language-"] {
   max-width: 600px;
   width: 100%;
   text-align: center;
-  box-shadow: 0 16px 48px rgba(239, 68, 68, 0.15);
+  box-shadow: 0 16px 48px rgba(var(--rgb-danger), 0.15);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   animation: fadeIn var(--transition-normal) ease-out;
@@ -1890,9 +2167,9 @@ code[class*="language-"] {
 }
 
 .error-message {
-  color: #fca5a5;
-  background-color: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: var(--text-danger-soft);
+  background-color: rgba(var(--rgb-danger), 0.12);
+  border: 1px solid rgba(var(--rgb-danger), 0.25);
   border-radius: var(--radius-sm);
   padding: 16px;
   font-family: var(--font-mono);
@@ -1940,27 +2217,27 @@ code[class*="language-"] {
 
 .notice-info,
 .notice:not([class*="notice-"]) {
-  background: rgba(99, 102, 241, 0.12);
-  border-color: rgba(99, 102, 241, 0.3);
-  color: #a5b4fc;
+  background: rgba(var(--rgb-accent), 0.12);
+  border-color: rgba(var(--rgb-accent), 0.3);
+  color: var(--text-accent);
 }
 
 .notice-success {
-  background: rgba(16, 185, 129, 0.12);
-  border-color: rgba(16, 185, 129, 0.3);
-  color: #34d399;
+  background: rgba(var(--rgb-success), 0.12);
+  border-color: rgba(var(--rgb-success), 0.3);
+  color: var(--text-success);
 }
 
 .notice-warning {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.3);
-  color: #fbbf24;
+  background: rgba(var(--rgb-warning), 0.12);
+  border-color: rgba(var(--rgb-warning), 0.3);
+  color: var(--text-warning);
 }
 
 .notice-danger {
-  background: rgba(239, 68, 68, 0.12);
-  border-color: rgba(239, 68, 68, 0.3);
-  color: #f87171;
+  background: rgba(var(--rgb-danger), 0.12);
+  border-color: rgba(var(--rgb-danger), 0.3);
+  color: var(--text-danger);
 }
 
 /* Dans une modale, le message est un encart et non une bande. */
@@ -1982,7 +2259,7 @@ code[class*="language-"] {
   font-size: 0.72rem;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--rgb-tint), 0.08);
 }
 
 .notice-head {
@@ -2015,7 +2292,7 @@ code[class*="language-"] {
 
 .notice-close:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--rgb-tint), 0.1);
 }
 
 .warnings-list {
@@ -2027,7 +2304,7 @@ code[class*="language-"] {
   gap: 3px;
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  color: #fed7aa;
+  color: var(--text-warning-pale);
 }
 
 

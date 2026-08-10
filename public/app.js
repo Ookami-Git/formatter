@@ -1673,10 +1673,10 @@ function createFieldElement(field, parentPath = '', cachedVal = undefined) {
         itemsWrapper.className = 'checklist-items-wrapper';
         itemsWrapper.style.maxHeight = '200px';
         itemsWrapper.style.overflowY = 'auto';
-        itemsWrapper.style.border = '1px solid var(--color-border)';
+        itemsWrapper.style.border = '1px solid var(--border-color)';
         itemsWrapper.style.borderRadius = '4px';
         itemsWrapper.style.padding = '8px';
-        itemsWrapper.style.backgroundColor = 'var(--color-bg-input)';
+        itemsWrapper.style.backgroundColor = 'rgba(var(--rgb-tint), 0.03)';
 
         if (field.optionsUrl) {
           const refreshBtn = document.createElement('button');
@@ -1693,7 +1693,7 @@ function createFieldElement(field, parentPath = '', cachedVal = undefined) {
             e.preventDefault();
             const checkedBoxes = itemsWrapper.querySelectorAll('input[type="checkbox"]:checked');
             const currentVal = Array.from(checkedBoxes).map(cb => cb.value);
-            itemsWrapper.innerHTML = '<div class="loading-text" style="color: var(--color-text-muted); font-size: 14px;">Chargement des options...</div>';
+            itemsWrapper.innerHTML = '<div class="loading-text" style="color: var(--text-muted); font-size: 14px;">Chargement des options...</div>';
             // Le temps du rechargement, la sélection n'est plus lisible : le
             // brouillon partagé attend plutôt que de la publier vide.
             checklistContainer.dataset.optionsPending = '1';
@@ -1771,7 +1771,7 @@ function createFieldElement(field, parentPath = '', cachedVal = undefined) {
         });
 
         if (field.optionsUrl) {
-          itemsWrapper.innerHTML = '<div class="loading-text" style="color: var(--color-text-muted); font-size: 14px;">Chargement des options...</div>';
+          itemsWrapper.innerHTML = '<div class="loading-text" style="color: var(--text-muted); font-size: 14px;">Chargement des options...</div>';
           // Tant que les options ne sont pas là, ce champ se lit comme une
           // sélection vide : le brouillon partagé attend (cf. hasPendingChoices
           // dans realtime-client.js) plutôt que d'effacer le choix des autres.
@@ -3673,7 +3673,7 @@ function populateChecklistChoices(checklistContainer, choices, selectedValues) {
   itemsWrapper.innerHTML = '';
 
   if (!choices || choices.length === 0) {
-    itemsWrapper.innerHTML = '<div style="color: var(--color-text-muted); font-size: 14px;">Aucune option disponible</div>';
+    itemsWrapper.innerHTML = '<div style="color: var(--text-muted); font-size: 14px;">Aucune option disponible</div>';
     return;
   }
 

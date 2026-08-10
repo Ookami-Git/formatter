@@ -8,7 +8,7 @@
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(var(--rgb-scrim), 0.65);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
@@ -112,7 +112,7 @@
 
 .projects-node-error {
   cursor: help;
-  color: #fbbf24;
+  color: var(--text-warning);
 }
 
 /* Projet en cours d'ouverture directe : plus aucune question n'est posée, le
@@ -162,13 +162,13 @@
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--rgb-tint), 0.04);
   border: 1px solid var(--border-color);
 }
 
 .login-oauth-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(var(--rgb-tint), 0.08);
+  border-color: rgba(var(--rgb-tint), 0.18);
 }
 
 .login-oauth-btn i {
@@ -206,11 +206,11 @@
   font-size: 0.72rem;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--rgb-tint), 0.06);
 }
 
 .projects-link {
-  color: #a5b4fc;
+  color: var(--text-accent);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -231,10 +231,10 @@
   line-height: 1.45;
 }
 
-.projects-status-info    { background: rgba(99, 102, 241, 0.15); border-color: rgba(99, 102, 241, 0.3); color: #a5b4fc; }
-.projects-status-success { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.3); color: #34d399; }
-.projects-status-warning { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.3); color: #fbbf24; }
-.projects-status-danger  { background: rgba(239, 68, 68, 0.15);  border-color: rgba(239, 68, 68, 0.3);  color: #f87171; }
+.projects-status-info    { background: rgba(var(--rgb-accent), 0.15); border-color: rgba(var(--rgb-accent), 0.3); color: var(--text-accent); }
+.projects-status-success { background: rgba(var(--rgb-success), 0.15); border-color: rgba(var(--rgb-success), 0.3); color: var(--text-success); }
+.projects-status-warning { background: rgba(var(--rgb-warning), 0.15); border-color: rgba(var(--rgb-warning), 0.3); color: var(--text-warning); }
+.projects-status-danger  { background: rgba(var(--rgb-danger), 0.15);  border-color: rgba(var(--rgb-danger), 0.3);  color: var(--text-danger); }
 
 /* Énumération de ce qu'une action détruit, à l'intérieur d'un encart d'état. */
 .projects-consequences {
@@ -264,7 +264,7 @@
   padding: 8px 10px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
 }
 
 .projects-files code {
@@ -281,15 +281,15 @@
 
 .projects-file-note {
   font-size: 0.7rem;
-  color: #fbbf24;
+  color: var(--text-warning);
 }
 
 .projects-spinner {
   display: inline-block;
   width: 12px;
   height: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #fff;
+  border: 2px solid rgba(var(--rgb-tint), 0.25);
+  border-top-color: var(--text-main);
   border-radius: 50%;
   animation: projectsSpin 0.7s linear infinite;
   vertical-align: -1px;
@@ -349,8 +349,11 @@ body.project-open #branch-selector-container {
   object-fit: cover;
 }
 
+/* Le « +3 » n'a pas de couleur d'utilisateur : sur ce gris neutre, le blanc des
+   autres bulles disparaîtrait en thème clair. */
 .presence-bubble-more {
   background: var(--color-secondary);
+  color: var(--text-main);
 }
 
 /* ── Verrou de champ ── */
@@ -364,7 +367,7 @@ body.project-open #branch-selector-container {
   position: absolute;
   inset: -4px;
   border-radius: var(--radius-sm);
-  border: 1px dashed var(--rt-lock-color, #f59e0b);
+  border: 1px dashed var(--rt-lock-color, var(--color-warning));
   pointer-events: none;
 }
 
@@ -381,7 +384,7 @@ body.project-open #branch-selector-container {
   position: absolute;
   inset: -2px;
   border-radius: 5px;
-  border: 1px dashed var(--rt-lock-color, #f59e0b);
+  border: 1px dashed var(--rt-lock-color, var(--color-warning));
   pointer-events: none;
 }
 
@@ -402,8 +405,8 @@ body.project-open #branch-selector-container {
   z-index: 3;
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--rt-lock-color, #f59e0b);
-  color: #0b0f19;
+  background: var(--rt-lock-color, var(--color-warning));
+  color: var(--text-on-warning);
   font-size: 0.65rem;
   font-weight: 700;
   white-space: nowrap;

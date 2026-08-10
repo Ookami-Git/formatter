@@ -111,7 +111,7 @@
   font-size: 0.75rem;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--rgb-tint), 0.06);
 }
 
 .home-git-notice {
@@ -119,7 +119,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--border-color);
   font-size: 0.72rem;
-  color: #fbbf24;
+  color: var(--text-warning);
 }
 
 .home-git-notice:empty {
@@ -147,7 +147,7 @@
   text-align: left;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: rgba(79, 70, 229, 0.08);
+  background: rgba(var(--rgb-accent-deep), 0.08);
   color: var(--text-main);
   cursor: pointer;
   font-family: inherit;
@@ -155,8 +155,8 @@
 }
 
 .home-recent:hover {
-  background: rgba(79, 70, 229, 0.16);
-  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(var(--rgb-accent-deep), 0.16);
+  border-color: rgba(var(--rgb-accent), 0.45);
   transform: translateY(-1px);
 }
 
@@ -233,7 +233,7 @@
   margin-left: 6px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(99, 102, 241, 0.16);
+  background: rgba(var(--rgb-accent), 0.16);
   color: var(--color-primary-hover);
   font-family: var(--font-mono);
   font-size: 0.64rem;
@@ -267,7 +267,7 @@
 }
 
 .home-recent-forget:hover {
-  background: rgba(239, 68, 68, 0.2);
+  background: rgba(var(--rgb-danger), 0.2);
   color: var(--color-danger-hover);
 }
 
@@ -282,7 +282,7 @@
   padding: 4px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-recess-soft);
 }
 
 /* ── Départs sans projet déclaré ── */
@@ -307,12 +307,12 @@
   padding: 18px 20px 20px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: rgba(17, 24, 39, 0.55);
+  background: rgba(var(--rgb-surface), 0.55);
   transition: border-color var(--transition-fast);
 }
 
 .home-card:hover {
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(var(--rgb-tint), 0.16);
 }
 
 .home-card-head {

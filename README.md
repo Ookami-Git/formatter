@@ -24,6 +24,7 @@ Générateur de formulaire dynamique qui produit du **JSON**, **YAML** ou **HCL/
 - 👀 **Aperçu avant publication** — diff côte à côte de ce qui partira sur la forge
 - 👥 **Collaboration temps réel** — présence, verrouillage des champs et brouillon partagé
 - 🔗 **Liens partageables** — une adresse par écran, qui rejoue la vue chez le destinataire
+- 🌗 **Thème clair ou sombre** — celui du système par défaut, ou le vôtre, retenu sur le poste
 - 📋 **Copier en 1 clic** — le fichier généré dans le presse-papier
 - 🔌 **API REST** — formatage de données sans passer par l'interface
 
@@ -161,8 +162,19 @@ vue (**Formulaire** / **Graphique**), les actions (action du moment, puis menu *
 | **Publier…** | Projet Git ouvert : aperçu des modifications, puis commit et push. |
 | **Écrire dans le dépôt…** | Prend la même place après la lecture d'un dépôt non déclaré. |
 | Menu **« … »** | **Importer une configuration…**, **Recharger le schéma**, puis, projet ouvert : **Paramètres du projet…**, **Changer la branche source…**, **Supprimer la copie locale…**. |
+| Bouton de thème | Tout à droite, présent sur tous les écrans. Voir ci-dessous. |
 | Zone de messages | État du projet et avertissements de syntaxe. |
 | Footer | État de la dernière opération, source du schéma, version de l'image. |
+
+### Thème clair ou sombre
+
+Le bouton à droite de l'en-tête fait tourner trois états : **celui du système** (par défaut),
+**clair**, **sombre**. Son icône indique l'état courant — un écran pour le système, un soleil, une
+lune — et il prend la couleur d'accent dès que le thème du système n'est plus suivi.
+
+Un choix explicite est retenu par le navigateur, pour ce poste seulement : il survit au
+rechargement, mais ne suit pas l'utilisateur d'une machine à l'autre. Tant qu'aucun choix n'est
+fait, l'application bascule d'elle-même quand le système bascule.
 
 ---
 

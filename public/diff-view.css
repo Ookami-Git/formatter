@@ -29,7 +29,7 @@
   padding: 6px 2px 10px;
   /* Opaque, et accordée au fond de la modale : la barre reste lisible quand les
      lignes défilent dessous. */
-  background: #0d121e;
+  background: var(--bg-menu);
 }
 
 .dv-summary {
@@ -62,7 +62,7 @@
 
 .dv-mode.is-active {
   background: var(--color-primary);
-  color: #fff;
+  color: var(--text-on-solid);
 }
 
 /* ── En-tête de fichier ── */
@@ -71,7 +71,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--bg-recess);
 }
 
 .dv-file:last-child {
@@ -84,7 +84,7 @@
   gap: 8px;
   flex-wrap: wrap;
   padding: 7px 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--rgb-tint), 0.04);
   border-bottom: 1px solid var(--border-color);
 }
 
@@ -107,18 +107,18 @@
 }
 
 .dv-badge-added {
-  background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
+  background: rgba(var(--rgb-success), 0.18);
+  color: var(--text-success-soft);
 }
 
 .dv-badge-deleted {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
+  background: rgba(var(--rgb-danger), 0.18);
+  color: var(--text-danger-soft);
 }
 
 .dv-badge-renamed {
-  background: rgba(99, 102, 241, 0.2);
-  color: #a5b4fc;
+  background: rgba(var(--rgb-accent), 0.2);
+  color: var(--text-accent);
 }
 
 .dv-counts {
@@ -134,11 +134,11 @@
 }
 
 .dv-count-add {
-  color: #6ee7b7;
+  color: var(--text-success-soft);
 }
 
 .dv-count-del {
-  color: #fca5a5;
+  color: var(--text-danger-soft);
 }
 
 /* ── Grille des lignes ── */
@@ -155,7 +155,7 @@
 
 .dv-table thead th {
   padding: 4px 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--rgb-tint), 0.02);
   border-bottom: 1px solid var(--border-color);
   color: var(--text-muted);
   font-family: var(--font-sans);
@@ -174,7 +174,7 @@
   width: 46px;
   padding: 0 6px;
   border-right: 1px solid var(--border-color);
-  color: rgba(156, 163, 175, 0.55);
+  color: rgba(var(--rgb-muted), 0.55);
   font-size: 0.68rem;
   text-align: right;
   vertical-align: top;
@@ -197,7 +197,7 @@
   display: inline-block;
   width: 14px;
   text-align: center;
-  color: rgba(156, 163, 175, 0.5);
+  color: rgba(var(--rgb-muted), 0.5);
   user-select: none;
 }
 
@@ -208,29 +208,29 @@
 }
 
 .dv-code.dv-del {
-  background: rgba(239, 68, 68, 0.1);
+  background: rgba(var(--rgb-danger), 0.1);
 }
 
 .dv-code.dv-add {
-  background: rgba(16, 185, 129, 0.1);
+  background: rgba(var(--rgb-success), 0.1);
 }
 
 .dv-num.dv-del {
-  background: rgba(239, 68, 68, 0.14);
-  color: #fca5a5;
+  background: rgba(var(--rgb-danger), 0.14);
+  color: var(--text-danger-soft);
 }
 
 .dv-num.dv-add {
-  background: rgba(16, 185, 129, 0.14);
-  color: #6ee7b7;
+  background: rgba(var(--rgb-success), 0.14);
+  color: var(--text-success-soft);
 }
 
 .dv-code.dv-del .dv-mark {
-  color: #f87171;
+  color: var(--text-danger);
 }
 
 .dv-code.dv-add .dv-mark {
-  color: #34d399;
+  color: var(--text-success);
 }
 
 /* Portion réellement réécrite dans la ligne */
@@ -242,21 +242,21 @@
 }
 
 .dv-code.dv-del .dv-word {
-  background: rgba(239, 68, 68, 0.32);
-  color: #fee2e2;
+  background: rgba(var(--rgb-danger), 0.32);
+  color: var(--text-danger-bright);
 }
 
 .dv-code.dv-add .dv-word {
-  background: rgba(16, 185, 129, 0.32);
-  color: #d1fae5;
+  background: rgba(var(--rgb-success), 0.32);
+  color: var(--text-success-pale);
 }
 
 /* Moitié sans vis-à-vis : ligne ajoutée face au vide, ou l'inverse */
 .dv-void {
   background-image: repeating-linear-gradient(
     45deg,
-    rgba(255, 255, 255, 0.03),
-    rgba(255, 255, 255, 0.03) 1px,
+    rgba(var(--rgb-tint), 0.03),
+    rgba(var(--rgb-tint), 0.03) 1px,
     transparent 1px,
     transparent 6px
   );
@@ -267,24 +267,24 @@
   padding: 3px 10px;
   border-top: 1px dashed var(--border-color);
   border-bottom: 1px dashed var(--border-color);
-  background: rgba(99, 102, 241, 0.06);
-  color: rgba(156, 163, 175, 0.75);
+  background: rgba(var(--rgb-accent), 0.06);
+  color: rgba(var(--rgb-muted), 0.75);
   font-size: 0.66rem;
   text-align: center;
 }
 
 .dv-gap-ctx {
-  color: rgba(156, 163, 175, 0.5);
+  color: rgba(var(--rgb-muted), 0.5);
 }
 
 /* ── Avertissement : ce qui est affiché ne recense pas tout ── */
 .dv-notice {
   margin-bottom: 12px;
   padding: 9px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  border: 1px solid rgba(var(--rgb-warning), 0.35);
   border-radius: var(--radius-sm);
-  background: rgba(245, 158, 11, 0.1);
-  color: #fcd34d;
+  background: rgba(var(--rgb-warning), 0.1);
+  color: var(--text-warning-soft);
   font-family: var(--font-sans);
   font-size: 0.75rem;
   line-height: 1.5;
@@ -296,7 +296,7 @@
   padding: 12px 14px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--bg-recess);
   color: var(--text-muted);
   white-space: pre;
   overflow-x: auto;
@@ -318,7 +318,7 @@
 .dv-message {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--bg-recess);
 }
 
 .dv-fallback {
@@ -326,7 +326,7 @@
   padding: 12px 14px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--bg-recess);
   color: var(--text-muted);
   white-space: pre;
   overflow-x: auto;

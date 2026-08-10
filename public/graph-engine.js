@@ -23,11 +23,14 @@ const OUTPUT_WIDTH_MIN = 240;
    de travail n'affiche plus un nœud entier. */
 const CANVAS_WIDTH_MIN = 320;
 
+/* Posées en style en ligne, ces teintes suivent tout de même le thème : un
+   `var()` dans un attribut `style` est résolu au calcul, contre la valeur que
+   la feuille de style donne au canal au moment du rendu. */
 const TYPE_COLORS = {
-  object: 'rgba(99, 102, 241, 0.12)',
-  objectDynamic: 'rgba(245, 158, 11, 0.12)',
-  array: 'rgba(16, 185, 129, 0.12)',
-  global: 'rgba(16, 185, 129, 0.12)',
+  object: 'rgba(var(--rgb-accent), 0.12)',
+  objectDynamic: 'rgba(var(--rgb-warning), 0.12)',
+  array: 'rgba(var(--rgb-success), 0.12)',
+  global: 'rgba(var(--rgb-success), 0.12)',
 };
 
 function generateId() {
@@ -1024,7 +1027,7 @@ class GraphEngine {
     if (this.currentParentId === null) {
       const simpleFields = this.schema && this.schema.fields ? this.schema.fields.filter(f => !isComplexField(f)) : [];
       if (header) {
-        header.style.background = 'linear-gradient(135deg, rgba(16,185,129,0.15), rgba(16,185,129,0.05))';
+        header.style.background = 'linear-gradient(135deg, rgba(var(--rgb-success),0.15), rgba(var(--rgb-success),0.05))';
         const titleEl = header.querySelector('.graph-node-title');
         if (titleEl) titleEl.textContent = 'Config. globale';
       }
@@ -1036,7 +1039,7 @@ class GraphEngine {
       if (parentNode) {
         const simpleFields = parentNode.field.fields ? parentNode.field.fields.filter(f => !isComplexField(f)) : [];
         if (header) {
-          header.style.background = 'linear-gradient(135deg, rgba(16,185,129,0.15), rgba(16,185,129,0.05))';
+          header.style.background = 'linear-gradient(135deg, rgba(var(--rgb-success),0.15), rgba(var(--rgb-success),0.05))';
           const titleEl = header.querySelector('.graph-node-title');
           if (titleEl) titleEl.textContent = `Variables : ${parentNode.field.label || parentNode.field.name} (${parentNode.instanceKey})`;
         }
@@ -2567,7 +2570,7 @@ class GraphEngine {
     this.nodes.set(nodeId, node);
 
     el.innerHTML = `
-      <div class="graph-node-header" style="background: linear-gradient(135deg, rgba(16,185,129,0.15), rgba(16,185,129,0.03));">
+      <div class="graph-node-header" style="background: linear-gradient(135deg, rgba(var(--rgb-success),0.15), rgba(var(--rgb-success),0.03));">
         <div class="graph-node-heading">
           <span class="graph-node-icon">${getFieldIcon({ type: 'global' })}</span>
           <div class="graph-node-title-group">
