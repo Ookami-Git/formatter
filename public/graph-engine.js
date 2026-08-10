@@ -15,6 +15,14 @@
 // CONSTANTS & HELPERS
 // ══════════════════════════════════════════════════════════════
 
+/* Largeur de l'aperçu réglée à la souris : elle survit au rechargement, comme
+   le reste de ce que l'utilisateur dispose lui-même à l'écran. */
+const OUTPUT_WIDTH_KEY = 'graph_output_panel_width';
+const OUTPUT_WIDTH_MIN = 240;
+/* Ce qu'on laisse au canvas quand le panneau grandit : en dessous, la surface
+   de travail n'affiche plus un nœud entier. */
+const CANVAS_WIDTH_MIN = 320;
+
 const TYPE_COLORS = {
   object: 'rgba(99, 102, 241, 0.12)',
   objectDynamic: 'rgba(245, 158, 11, 0.12)',
@@ -345,6 +353,12 @@ class GraphEngine {
     this.validationIssues = [];
     this.outputCode = document.getElementById('graph-code-output');
     this.outputPanel = document.getElementById('graph-output-panel');
+    // Largeur d'aperçu réglée par l'utilisateur ; null = celle de la mise en page.
+    this.outputWidth = null;
+    // Menu « quel fichier copier ? », ouvert depuis le panneau réduit.
+    this.outputCopyMenu = null;
+    this.outputCopyMenuDismiss = null;
+    this.copyResetTimer = null;
 
     // Drawer
     this.drawer = document.getElementById('graph-drawer');
@@ -3392,6 +3406,9 @@ class GraphEngine {
         }
         collapseBtn.setAttribute('aria-expanded', String(!collapsed));
         collapseBtn.title = collapsed ? 'Agrandir le panneau' : 'Réduire le panneau';
+        // Le choix du fichier n'a de sens que dans le panneau réduit.
+        this.closeOutputCopyMenu();
+        this.updateCopyButtonHint();
         const icon = collapseBtn.querySelector('svg polyline');
         if (icon) {
           icon.setAttribute('points', collapsed
@@ -3414,25 +3431,226 @@ class GraphEngine {
       });
     }
 
+    this.initOutputResizer();
+
     // Copy button in graph mode
     const copyBtn = document.getElementById('graph-btn-copy');
     if (copyBtn) {
       copyBtn.addEventListener('click', () => {
-        const code = document.getElementById('graph-code-output');
-        if (code) {
-          navigator.clipboard.writeText(code.textContent).then(() => {
-            copyBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg><span class="graph-copy-label">Copié !</span>`;
-            copyBtn.title = 'Code copié';
-            copyBtn.setAttribute('aria-label', 'Code copié');
-            setTimeout(() => {
-              copyBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="graph-copy-label">Copier</span>`;
-              copyBtn.title = 'Copier le fichier généré';
-              copyBtn.setAttribute('aria-label', 'Copier le fichier généré');
-            }, 2000);
-          });
+        if (this.outputCopyMenu) {
+          this.closeOutputCopyMenu();
+          return;
         }
+        const outputs = buildOutputs();
+        // Panneau réduit : l'aperçu n'est pas à l'écran, rien ne dit quel
+        // fichier partirait. On le fait donc choisir, dès qu'il y en a plusieurs.
+        if (this.outputPanel.classList.contains('collapsed') && outputs.length > 1) {
+          this.openOutputCopyMenu(copyBtn, outputs);
+          return;
+        }
+        const active = outputs[activeOutputIndex] || outputs[0];
+        if (active) this.copyOutputText(active.text, copyBtn);
       });
     }
+  }
+
+  /** Écrit un fichier dans le presse-papier, et le fait dire par le bouton. */
+  copyOutputText(text, copyBtn = document.getElementById('graph-btn-copy')) {
+    navigator.clipboard.writeText(text).then(() => {
+      if (!copyBtn) return;
+      clearTimeout(this.copyResetTimer);
+      copyBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg><span class="graph-copy-label">Copié !</span>`;
+      copyBtn.title = 'Code copié';
+      copyBtn.setAttribute('aria-label', 'Code copié');
+      this.copyResetTimer = setTimeout(() => {
+        copyBtn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="graph-copy-label">Copier</span>`;
+        copyBtn.setAttribute('aria-label', 'Copier le fichier généré');
+        this.updateCopyButtonHint();
+      }, 2000);
+    });
+  }
+
+  /**
+   * Choix du fichier à copier. N'existe qu'en panneau réduit : ailleurs,
+   * l'aperçu montre le fichier affiché et son onglet dit lequel c'est.
+   *
+   * Le menu est posé sur `body` en position fixe : le panneau réduit fait 40 px
+   * de large et rogne (`overflow: hidden`) tout ce qui en dépasse.
+   */
+  openOutputCopyMenu(copyBtn, outputs) {
+    const menu = document.createElement('div');
+    menu.className = 'graph-output-copy-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Fichier à copier');
+
+    const title = document.createElement('div');
+    title.className = 'graph-output-copy-menu-title';
+    title.textContent = 'Copier quel fichier ?';
+    menu.appendChild(title);
+
+    outputs.forEach((output, index) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'graph-output-copy-menu-item';
+      item.setAttribute('role', 'menuitem');
+      if (index === activeOutputIndex) item.classList.add('is-active');
+      if (!output.included) item.classList.add('is-skipped');
+
+      const name = document.createElement('span');
+      name.className = 'graph-output-copy-menu-name';
+      name.textContent = output.docName ? `${output.docName} · ${output.name}` : output.name;
+
+      // Le chemin lève l'ambiguïté restante : deux sorties peuvent porter le
+      // même nom de fichier à deux endroits du dépôt.
+      const detail = document.createElement('span');
+      detail.className = 'graph-output-copy-menu-detail';
+      detail.textContent = output.included
+        ? (output.path || '')
+        : 'Non généré — condition non remplie';
+
+      item.append(name, detail);
+      item.addEventListener('click', () => {
+        this.closeOutputCopyMenu();
+        this.copyOutputText(output.text, copyBtn);
+      });
+      menu.appendChild(item);
+    });
+
+    document.body.appendChild(menu);
+
+    // Ancré au coin du bouton et ouvert vers le haut — la barre de copie est en
+    // bas du panneau —, ramené dans la fenêtre s'il déborde.
+    const anchor = copyBtn.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, anchor.right - box.width)}px`;
+    menu.style.top = `${Math.max(8, anchor.top - box.height - 8)}px`;
+
+    this.outputCopyMenu = menu;
+    this.outputCopyMenuDismiss = (event) => {
+      if (event.type === 'keydown') {
+        if (event.key !== 'Escape') return;
+        copyBtn.focus();
+      } else if (menu.contains(event.target) || copyBtn.contains(event.target)) {
+        return;
+      }
+      this.closeOutputCopyMenu();
+    };
+    document.addEventListener('pointerdown', this.outputCopyMenuDismiss);
+    document.addEventListener('keydown', this.outputCopyMenuDismiss);
+
+    // Le menu se parcourt aussi au clavier, comme le reste de l'en-tête.
+    menu.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const items = [...menu.querySelectorAll('.graph-output-copy-menu-item')];
+      const next = items.indexOf(document.activeElement) + step;
+      items[(next + items.length) % items.length]?.focus();
+    });
+    menu.querySelector('.graph-output-copy-menu-item')?.focus();
+  }
+
+  closeOutputCopyMenu() {
+    if (!this.outputCopyMenu) return;
+    document.removeEventListener('pointerdown', this.outputCopyMenuDismiss);
+    document.removeEventListener('keydown', this.outputCopyMenuDismiss);
+    this.outputCopyMenu.remove();
+    this.outputCopyMenu = null;
+    this.outputCopyMenuDismiss = null;
+  }
+
+  /**
+   * Le survol du bouton annonce ce qu'un clic fait : copier, ou demander quel
+   * fichier copier quand le panneau réduit cache l'aperçu.
+   */
+  updateCopyButtonHint() {
+    const copyBtn = document.getElementById('graph-btn-copy');
+    if (!copyBtn) return;
+    const chooses = this.outputPanel?.classList.contains('collapsed') && lastOutputs.length > 1;
+    copyBtn.title = chooses ? 'Choisir le fichier à copier' : 'Copier le fichier généré';
+  }
+
+  /**
+   * Bord gauche de l'aperçu saisissable à la souris. La largeur est écrite sur
+   * la grille (`--graph-output-width`) plutôt que sur le panneau : c'est la
+   * colonne qui doit bouger, sinon le canvas garde la place de l'ancienne.
+   */
+  initOutputResizer() {
+    const resizer = document.getElementById('graph-output-resizer');
+    const layout = this.outputPanel?.closest('.graph-layout');
+    if (!resizer || !layout) return;
+
+    const stored = parseFloat(localStorage.getItem(OUTPUT_WIDTH_KEY));
+    if (Number.isFinite(stored)) this.setOutputWidth(stored);
+
+    const drag = (event) => {
+      // La largeur, c'est ce qui reste entre le curseur et le bord droit.
+      this.setOutputWidth(layout.getBoundingClientRect().right - event.clientX);
+    };
+
+    const stop = (event) => {
+      resizer.removeEventListener('pointermove', drag);
+      resizer.removeEventListener('pointerup', stop);
+      resizer.removeEventListener('pointercancel', stop);
+      this.outputPanel.classList.remove('is-resizing');
+      document.body.classList.remove('is-col-resizing');
+      if (resizer.hasPointerCapture(event.pointerId)) resizer.releasePointerCapture(event.pointerId);
+      if (Number.isFinite(this.outputWidth)) {
+        localStorage.setItem(OUTPUT_WIDTH_KEY, String(this.outputWidth));
+      }
+    };
+
+    resizer.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      // Sans ça, le navigateur démarre une sélection de texte dans l'aperçu.
+      event.preventDefault();
+      resizer.setPointerCapture(event.pointerId);
+      this.outputPanel.classList.add('is-resizing');
+      document.body.classList.add('is-col-resizing');
+      resizer.addEventListener('pointermove', drag);
+      resizer.addEventListener('pointerup', stop);
+      resizer.addEventListener('pointercancel', stop);
+    });
+
+    // Double-clic : la largeur retourne à celle de la mise en page.
+    resizer.addEventListener('dblclick', () => {
+      layout.style.removeProperty('--graph-output-width');
+      this.outputWidth = null;
+      localStorage.removeItem(OUTPUT_WIDTH_KEY);
+    });
+
+    // Le séparateur se déplace aussi au clavier, par pas de 16 px.
+    resizer.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowLeft' ? 16 : event.key === 'ArrowRight' ? -16 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const width = this.setOutputWidth(this.outputPanel.getBoundingClientRect().width + step);
+      if (Number.isFinite(width)) localStorage.setItem(OUTPUT_WIDTH_KEY, String(width));
+    });
+
+    // Fenêtre rétrécie : on resserre l'aperçu plutôt que d'écraser le canvas.
+    window.addEventListener('resize', () => {
+      if (Number.isFinite(this.outputWidth)) this.setOutputWidth(this.outputWidth);
+    });
+  }
+
+  /**
+   * Applique une largeur d'aperçu, bornée par la place qu'il faut laisser au
+   * canvas. La borne haute est ignorée quand la vue graphique n'est pas à
+   * l'écran : elle n'y est pas mesurable, et la largeur mémorisée serait perdue.
+   */
+  setOutputWidth(width) {
+    const layout = this.outputPanel?.closest('.graph-layout');
+    if (!layout) return null;
+    const palette = layout.querySelector('.graph-palette');
+    const available = layout.getBoundingClientRect().width
+      - (palette?.getBoundingClientRect().width || 0)
+      - CANVAS_WIDTH_MIN;
+    const max = available > OUTPUT_WIDTH_MIN ? available : Infinity;
+    const clamped = Math.round(Math.min(Math.max(width, OUTPUT_WIDTH_MIN), max));
+    layout.style.setProperty('--graph-output-width', `${clamped}px`);
+    this.outputWidth = clamped;
+    return clamped;
   }
 
   /**
@@ -4246,6 +4464,8 @@ function updateGraphOutput() {
   renderOutputTabs(lastOutputs);
   renderGraphOutputSelect(lastOutputs);
   updateFormatButtons();
+  // Un fichier de plus ou de moins change ce qu'un clic sur « Copier » fait.
+  graphEngine.updateCopyButtonHint();
 
   const active = activeOutput();
   const codeEl = document.getElementById('graph-code-output');
