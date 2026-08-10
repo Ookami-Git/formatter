@@ -2885,9 +2885,13 @@ class GraphEngine {
       const val = values[f.name];
       if (f.type === 'boolean') {
         const isTrue = Boolean(val);
+        // `data-field-bind="toggle"` est le contrat passé au temps réel : le
+        // conteneur porte le chemin du champ, chaque bouton la valeur qu'il pose,
+        // et l'actif porte la classe « active ». Sans lui, un booléen rendu en
+        // boutons ne partait ni ne revenait — il n'y a aucun input à écouter.
         return `<div class="graph-node-field${hiddenClass}" data-field-name="${f.name}">
           <div class="graph-node-field-label">${getGraphFieldLabelHtml(f)}</div>
-          <div class="graph-boolean-segmented" data-field-name="${f.name}" data-rt-field="${escapeHtml(rtField)}">
+          <div class="graph-boolean-segmented" data-field-name="${f.name}" data-field-bind="toggle" data-rt-field="${escapeHtml(rtField)}">
             <button type="button" class="graph-boolean-btn ${!isTrue ? 'active is-false' : ''}" data-field-name="${f.name}" data-value="false">
               <i class="fa-solid fa-xmark"></i> Désactivé
             </button>

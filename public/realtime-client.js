@@ -69,10 +69,22 @@ window.FormatterRealtime = (function () {
   // même valeur de type tableau.
   const SELECTION_SELECTOR = '[data-field-bind="checklist"]';
 
+  // Bascule booléenne rendue en deux boutons (cartes du mode graphique) : le
+  // conteneur porte le chemin de données, chaque bouton la valeur qu'il pose, et
+  // l'actif porte la classe « active ». Aucun `input` n'entre en jeu : sans
+  // traitement dédié, ces champs n'étaient ni diffusés ni appliqués, et deux
+  // personnes voyaient deux valeurs différentes du même booléen.
+  const TOGGLE_SELECTOR = '[data-field-bind="toggle"]';
+  const TOGGLE_BUTTON_SELECTOR = 'button[data-value]';
+
   function trackedContainers() {
     return TRACKED_CONTAINER_IDS
       .map(id => document.getElementById(id))
       .filter(Boolean);
+  }
+
+  function isInTrackedZone(element) {
+    return !!element && trackedContainers().some(container => container.contains(element));
   }
 
   function isTrackedControl(element) {
@@ -81,7 +93,7 @@ window.FormatterRealtime = (function () {
     // Certains contrôles ne portent aucune donnée du document (recherche dans
     // une liste à cocher) : ils ne doivent ni verrouiller ni diffuser.
     if (element.hasAttribute('data-rt-ignore')) return false;
-    return trackedContainers().some(container => container.contains(element));
+    return isInTrackedZone(element);
   }
 
   // Une case à cocher n'ouvre pas de session d'édition : le clic est atomique,
@@ -160,8 +172,29 @@ window.FormatterRealtime = (function () {
     lastChanged.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  function isToggleGroup(element) {
+    return !!element && typeof element.matches === 'function' && element.matches(TOGGLE_SELECTOR);
+  }
+
+  // Valeur d'une bascule : celle que porte son bouton actif.
+  function readToggleGroup(container) {
+    const active = container.querySelector(`${TOGGLE_BUTTON_SELECTOR}.active`);
+    return active ? active.dataset.value === 'true' : false;
+  }
+
+  // Poser la valeur revient à cliquer le bouton correspondant : le moteur du
+  // graphe y répond comme au clic d'un utilisateur — valeur du nœud, état des
+  // boutons et génération live. Écrire dans le DOM n'aurait touché que
+  // l'apparence : les valeurs des cartes vivent dans le moteur, pas dans le HTML.
+  function writeToggleGroup(container, value) {
+    const target = container.querySelector(`button[data-value="${value ? 'true' : 'false'}"]`);
+    if (!target || target.classList.contains('active')) return;
+    target.click();
+  }
+
   function readValue(element) {
     if (!element) return undefined;
+    if (isToggleGroup(element)) return readToggleGroup(element);
     if (isSelection(element)) return readSelection(element);
     if (element.type === 'checkbox') return element.checked;
     if (isMultiSelect(element)) return [...element.selectedOptions].map(option => option.value);
@@ -191,6 +224,10 @@ window.FormatterRealtime = (function () {
 
   function writeValue(element, value) {
     if (!element) return;
+    if (isToggleGroup(element)) {
+      writeToggleGroup(element, value);
+      return;
+    }
     if (isSelection(element)) {
       writeSelection(element, value);
       return;
@@ -744,6 +781,34 @@ window.FormatterRealtime = (function () {
     callRealtimeApi('value', { field, value: fieldValueOf(event.target, field), scope: currentScope() });
   }
 
+  // Une bascule à deux boutons suit le même contrat qu'une case à cocher : clic
+  // atomique, aucun verrou, valeur diffusée sur place. Elle n'émet toutefois ni
+  // « input » ni « change » — c'est le clic qui porte l'information.
+  //
+  // Écoute en capture : le moteur du graphe arrête la propagation du clic sur ces
+  // boutons, et le rendu qui suit remplace le contrôle. En phase de remontée, il
+  // n'y aurait plus ni événement ni chemin de champ à lire.
+  function onToggleClick(event) {
+    if (state.applying || state.writing) return;
+
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function') return;
+    const button = target.closest(TOGGLE_BUTTON_SELECTOR);
+    const group = button && button.closest(TOGGLE_SELECTOR);
+    if (!group || !isInTrackedZone(group)) return;
+
+    const field = fieldKeyOf(group);
+    if (!field) return;
+    // La valeur est celle du bouton cliqué : les classes ne sont posées qu'après,
+    // par le moteur du graphe.
+    const value = button.dataset.value === 'true';
+    if (value === readToggleGroup(group)) return;
+
+    // Notre propre clic est encore en vol : cf. onChange.
+    state.sentAt.set(field, Date.now());
+    callRealtimeApi('value', { field, value, scope: currentScope() });
+  }
+
   // Délégation au niveau du document : les zones de saisie du mode graphique
   // (cartes, tiroir) sont détruites et reconstruites par le rendu, un écouteur
   // posé sur chacune d'elles serait perdu à la première reconstruction.
@@ -757,6 +822,7 @@ window.FormatterRealtime = (function () {
     // alors un élément détaché du DOM, sans chemin de champ ni conteneur de
     // sélection : le clic ne partait pas au salon.
     document.addEventListener('change', onChange, true);
+    document.addEventListener('click', onToggleClick, true);
     state.delegationBound = true;
   }
 

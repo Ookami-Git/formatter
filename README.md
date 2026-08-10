@@ -232,7 +232,9 @@ fenêtre. Le titre du panneau est tronqué par une ellipse si la place manque, d
 bouton conserve toujours sa marge droite.
 
 Quand un projet Git est ouvert à plusieurs, les champs des cartes et du tiroir participent au
-[verrouillage temps réel](#collaboration-temps-réel) au même titre que ceux du mode formulaire.
+[verrouillage temps réel](#collaboration-temps-réel) au même titre que ceux du mode formulaire. Les
+**bascules booléennes** des cartes échappent au verrou, comme les cases à cocher, et diffusent leur
+valeur au clic (cf. [Bascules booléennes](#bascules-booléennes-du-mode-graphique)).
 
 ### Mode formulaire
 
@@ -895,7 +897,9 @@ Quand plusieurs personnes ouvrent le même projet :
   autres, avec un badge indiquant qui l'occupe ;
 - à la sortie du champ, la nouvelle valeur est **diffusée immédiatement** aux autres formulaires ;
 - les **cases à cocher font exception** : elles ne sont jamais verrouillées et diffusent leur valeur
-  **au clic** (cf. [Cases à cocher](#cases-à-cocher-et-listes-à-cocher)) ;
+  **au clic** (cf. [Cases à cocher](#cases-à-cocher-et-listes-à-cocher)). Il en va de même des
+  **bascules booléennes** des cartes du mode graphique (cf.
+  [Bascules booléennes](#bascules-booléennes-du-mode-graphique)) ;
 - une publication est signalée à tous les participants ;
 - un **changement de branche source recharge le formulaire de tout le monde** depuis la nouvelle base,
   avec son auteur et cette branche en clair (cf.
@@ -995,6 +999,28 @@ n'ouvre aucune saisie à protéger, et sa valeur est complète à l'instant où 
   structure. Le tableau reçu remplace la sélection locale **en entier**, jamais case par case. Un
   champ en cours de saisie, ou dont on vient de diffuser la valeur (moins de 4 s), est laissé de
   côté : l'auteur du document ne l'avait pas encore reçue.
+
+#### Bascules booléennes du mode graphique
+
+Sur les cartes du mode graphique, un champ booléen est rendu en **deux boutons** (`Désactivé` /
+`Activé`) et non plus en interrupteur à case. Le contrôle n'étant plus un `input`, il ne produit ni
+`input` ni `change` : ni la diffusion de valeur ni l'application d'une valeur reçue ne le voyaient,
+et deux personnes sur le même projet voyaient deux valeurs différentes du même booléen — l'écart ne
+se corrigeait pas non plus par le brouillon partagé, un booléen ne changeant pas la structure du
+document.
+
+La bascule suit donc le même contrat qu'une case à cocher :
+
+- **aucun verrou** n'est posé : le clic est atomique, il n'y a pas de saisie en cours à protéger ;
+- la valeur part **sur le clic** (`POST /api/rt/value`), écoutée **en phase de capture** — le moteur
+  du graphe arrête la propagation du clic et reconstruit ses champs juste après ;
+- une valeur reçue est appliquée en **cliquant le bouton correspondant**, jamais en écrivant dans le
+  HTML : les valeurs des cartes vivent dans le moteur du graphe, si bien qu'un simple changement de
+  classe aurait rendu l'affichage juste et le fichier généré faux ;
+- le conteneur porte le chemin de données du champ (`data-rt-field`) et se déclare au temps réel par
+  `data-field-bind="toggle"`, chaque bouton portant la valeur qu'il pose. La clé étant la même
+  qu'ailleurs, un booléen basculé sur une carte arrive dans le formulaire de qui édite en mode
+  formulaire — et inversement, la case cochée par ce dernier repositionne les boutons de la carte.
 
 #### Brouillon partagé (structure)
 
