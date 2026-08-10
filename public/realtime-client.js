@@ -192,13 +192,46 @@ window.FormatterRealtime = (function () {
     target.click();
   }
 
+  // Type déclaré du champ, tel que le rendu l'a inscrit sur son contrôle :
+  // `data-field-bind` en mode formulaire et dans le tiroir (cf. createFieldElement
+  // dans app.js), `data-field-type` sur les champs en ligne des cartes, et
+  // `data-field-item-type` sur l'élément d'un tableau (graph-engine.js).
+  function declaredType(element) {
+    const data = element.dataset || {};
+    if (data.fieldType === 'array-item') return data.fieldItemType || 'string';
+    return data.fieldBind || data.fieldType || null;
+  }
+
+  /**
+   * Valeur d'un contrôle numérique, dans le type que porte le document.
+   *
+   * `element.value` est toujours une chaîne, alors que l'extraction du formulaire
+   * (`extractFieldValue`, app.js) et le moteur du graphe convertissent selon le
+   * type déclaré. Sans cette conversion, les deux canaux du salon décrivaient la
+   * même saisie différemment — « 3 » à la sortie du champ, 3 dans l'instantané du
+   * document : le brouillon partagé finissait par porter des chaînes là où le
+   * schéma attend des nombres, et le journal enregistrait chaque modification
+   * deux fois, la comparaison à l'état d'avant ne pouvant jamais conclure à
+   * l'égalité.
+   */
+  function readNumeric(element, raw) {
+    if (typeof raw !== 'string' || raw === '') return raw;
+    const type = declaredType(element);
+    if (type !== 'integer' && type !== 'number') return raw;
+    const parsed = type === 'integer' ? parseInt(raw, 10) : parseFloat(raw);
+    // Une saisie que le navigateur laisse passer sans qu'elle soit un nombre
+    // (« - » seul, frappe en cours) reste telle quelle : `NaN` ne survit pas à
+    // JSON.stringify et la valeur disparaîtrait du brouillon.
+    return Number.isFinite(parsed) ? parsed : raw;
+  }
+
   function readValue(element) {
     if (!element) return undefined;
     if (isToggleGroup(element)) return readToggleGroup(element);
     if (isSelection(element)) return readSelection(element);
     if (element.type === 'checkbox') return element.checked;
     if (isMultiSelect(element)) return [...element.selectedOptions].map(option => option.value);
-    return element.value;
+    return readNumeric(element, element.value);
   }
 
   // Valeur du champ que la clé désigne, et non celle du contrôle qui vient de

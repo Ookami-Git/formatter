@@ -310,6 +310,21 @@ function readGraphArraySelection(checkbox) {
     });
 }
 
+/**
+ * Valeur d'un contrôle numérique, dans le type déclaré du champ.
+ *
+ * Un champ vidé garde la chaîne vide au lieu de devenir 0 : c'est ce que
+ * `getFieldDefaults` pose sur un nœud neuf, ce que font déjà les éléments d'un
+ * tableau, et ce que le contrôle affiche. Le ramener à 0 faisait diverger la
+ * valeur du nœud de ce que montrait l'écran, et le brouillon partagé du salon de
+ * la valeur diffusée à la sortie du champ.
+ */
+function readGraphNumber(raw, type) {
+  if (raw === '') return '';
+  const parsed = type === 'integer' ? parseInt(raw, 10) : parseFloat(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function refreshGraphDynamicArrayChoices(rootEl) {
   if (!rootEl) return;
   const dynamicContainers = rootEl.querySelectorAll('.graph-node-field-checkboxes[data-options-url]');
@@ -2597,10 +2612,8 @@ class GraphEngine {
           : this.nodes.get(this.currentParentId);
 
         if (targetNode) {
-          if (ftype === 'integer') {
-            targetNode.values[fname] = parseInt(e.target.value, 10) || 0;
-          } else if (ftype === 'number') {
-            targetNode.values[fname] = parseFloat(e.target.value) || 0;
+          if (ftype === 'integer' || ftype === 'number') {
+            targetNode.values[fname] = readGraphNumber(e.target.value, ftype);
           } else if (ftype === 'array' && e.target.tagName === 'SELECT' && e.target.multiple) {
             targetNode.values[fname] = Array.from(e.target.selectedOptions).map(opt => opt.value);
           } else {
@@ -2715,12 +2728,11 @@ class GraphEngine {
           const container = el.querySelector(`.graph-node-array-editor[data-array-field-name="${fname}"]`);
           if (container) {
             const inputs = Array.from(container.querySelectorAll('input[data-field-name="' + fname + '"][data-field-type="array-item"]'));
-            const values = inputs.map(input => {
-              const raw = input.value;
-              if (itemType === 'integer') return raw === '' ? '' : parseInt(raw, 10) || 0;
-              if (itemType === 'number') return raw === '' ? '' : parseFloat(raw) || 0;
-              return raw;
-            });
+            const values = inputs.map(input => (
+              (itemType === 'integer' || itemType === 'number')
+                ? readGraphNumber(input.value, itemType)
+                : input.value
+            ));
             targetNode.values[fname] = values;
             this.triggerOutputUpdate();
           }
@@ -2785,8 +2797,7 @@ class GraphEngine {
       // dernière case touchée.
       if (target.type === 'checkbox') return;
 
-      if (ftype === 'integer') node.values[fname] = parseInt(target.value, 10) || 0;
-      else if (ftype === 'number') node.values[fname] = parseFloat(target.value) || 0;
+      if (ftype === 'integer' || ftype === 'number') node.values[fname] = readGraphNumber(target.value, ftype);
       else if (ftype === 'array' && target.tagName === 'SELECT' && target.multiple) {
         node.values[fname] = Array.from(target.selectedOptions).map(option => option.value);
       } else node.values[fname] = target.value;
@@ -2821,12 +2832,11 @@ class GraphEngine {
       const fname = target.dataset.fieldName;
       const itemType = target.dataset.fieldItemType || 'string';
       const inputs = Array.from(el.querySelectorAll(`.graph-node-array-editor[data-array-field-name="${fname}"] input[data-field-type="array-item"]`));
-      node.values[fname] = inputs.map(input => {
-        const raw = input.value;
-        if (itemType === 'integer') return raw === '' ? '' : parseInt(raw, 10) || 0;
-        if (itemType === 'number') return raw === '' ? '' : parseFloat(raw) || 0;
-        return raw;
-      });
+      node.values[fname] = inputs.map(input => (
+        (itemType === 'integer' || itemType === 'number')
+          ? readGraphNumber(input.value, itemType)
+          : input.value
+      ));
       this.triggerOutputUpdate();
     });
 

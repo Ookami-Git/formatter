@@ -122,6 +122,56 @@ async function main() {
   const limited = await audit.read({ limit: 2 });
   check('la limite est respectée', limited.entries.length, 2);
 
+  console.log('\n── Une modification, une ligne ─────────────────────────────');
+
+  // Les deux canaux du salon décrivent la même saisie : l'instantané complet du
+  // document (débouncé) et la valeur diffusée à la sortie du champ. Le second à
+  // parler n'a plus rien à dire, à condition que tous deux nomment la valeur de
+  // la même façon — un champ numérique vaut 5, jamais « 5 ».
+  const realtime = require('./lib/realtime');
+  const sink = { writeHead() {}, write() {}, end() {} };
+  const salon = { providerId: 'forge', projectId: '99', workBranch: 'formatter' };
+  const clientId = realtime.join({
+    req: { on() {} },
+    res: sink,
+    ...salon,
+    user: { username: 'alice', name: 'Alice' }
+  });
+
+  // Le tout premier document d'une portée est le chargement du formulaire.
+  realtime.setDocument({ ...salon, clientId, scope: 'main', values: { count: 3, name: 'web' } });
+
+  realtime.setDocument({ ...salon, clientId, scope: 'main', values: { count: 5, name: 'web' } });
+  realtime.lockField({ ...salon, clientId, field: 'count' });
+  realtime.unlockField({ ...salon, clientId, field: 'count', value: 5, hasValue: true, scope: 'main' });
+
+  await audit.flush();
+  const shared = await audit.read({ providerId: 'forge', projectId: '99' });
+  check('chargement du formulaire non journalisé, saisie journalisée une fois',
+    shared.entries.map(entry => entry.action), ['document.set']);
+  check('… avec le champ modifié', shared.entries[0].changes, [{ path: 'count', from: 3, to: 5 }]);
+
+  // Champ vidé : l'instantané l'a déjà retiré du document, et la sortie du champ
+  // n'en diffuse plus qu'une chaîne vide. Ni avant ni après : rien à raconter.
+  realtime.setDocument({ ...salon, clientId, scope: 'main', values: { name: 'web' } });
+  realtime.unlockField({ ...salon, clientId, field: 'count', value: '', hasValue: true, scope: 'main' });
+
+  await audit.flush();
+  const cleared = await audit.read({ providerId: 'forge', projectId: '99' });
+  check('champ vidé : la suppression seule', cleared.entries.map(entry => entry.action),
+    ['document.set', 'document.set']);
+  check('… et rien n’est perdu', cleared.entries[0].changes, [{ path: 'count', from: 5 }]);
+
+  // Une valeur qui change vraiment sans instantané préalable reste journalisée.
+  realtime.unlockField({ ...salon, clientId, field: 'name', value: 'web-02', hasValue: true, scope: 'main' });
+  await audit.flush();
+  const edited = await audit.read({ providerId: 'forge', projectId: '99' });
+  check('sortie de champ porteuse : elle seule journalise',
+    [edited.entries[0].action, edited.entries[0].from, edited.entries[0].to],
+    ['field.set', 'web', 'web-02']);
+
+  realtime.leave(realtime.roomId(salon.providerId, salon.projectId, salon.workBranch), clientId);
+
   console.log('\n── Rétention ───────────────────────────────────────────────');
 
   const stamp = days => {
