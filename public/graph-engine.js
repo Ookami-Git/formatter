@@ -945,6 +945,10 @@ class GraphEngine {
       }
     });
 
+    // Les cartes du niveau se mesurent maintenant qu'elles sont affichées :
+    // celles qu'un autre participant a ajoutées entre-temps prennent leur place.
+    this.placeNodesAwaitingStart(this.currentParentId);
+
     this.renderGroups();
 
     // 3. Rebuild palette
@@ -1519,6 +1523,107 @@ class GraphEngine {
       x: Math.max(340, rightmostGroup + 60),
       y: 70 + standaloneCount * 240,
     };
+  }
+
+  /**
+   * Point de départ d'un niveau : juste à droite de la carte verte, qui ouvre
+   * chaque niveau et que le lecteur a toujours sous les yeux.
+   *
+   * La carte verte se déplace comme les autres ; le départ suit donc le plan de
+   * travail plutôt qu'une origine fixe du canevas.
+   */
+  levelStartPosition() {
+    const globalEl = this.nodes.get('global')?.el;
+    if (!globalEl) return { x: 340, y: 70 };
+    return {
+      x: (parseFloat(globalEl.style.left) || 0) + (globalEl.offsetWidth || 240) + 60,
+      y: parseFloat(globalEl.style.top) || 0,
+    };
+  }
+
+  /**
+   * Ce qu'une carte libre du niveau ne doit pas recouvrir : les autres cartes du
+   * niveau, la carte verte — visible partout — et les cadres des collections.
+   *
+   * Un élément masqué (`display: none`) ne se mesure pas : sa boîte est vide, et
+   * elle est écartée plutôt que comptée comme un obstacle à l'origine.
+   */
+  levelObstacleRects(node, parentId) {
+    const rects = [];
+    this.nodes.forEach(other => {
+      if (other.id === node.id || !other.el) return;
+      if (other.id !== 'global' && other.parentId !== parentId) return;
+      rects.push(this.getElementRect(other.el));
+    });
+    this.groups.forEach(group => {
+      if (group.parentId !== parentId || !group.el) return;
+      rects.push(this.getElementRect(group.el));
+    });
+    return rects.filter(rect => rect.width > 0 && rect.height > 0);
+  }
+
+  /**
+   * Pose la carte à la place libre la plus proche du départ du niveau. Rien
+   * d'autre ne bouge : la carte se glisse dans le plan de travail du lecteur au
+   * lieu de le pousser.
+   *
+   * Les places examinées sont le départ lui-même, puis les coins que chaque
+   * obstacle laisse derrière lui — à sa droite, sous lui — et la plus proche du
+   * départ l'emporte. Un simple balayage suivant une direction dégénère : à
+   * privilégier le haut, la carte finit très loin à droite de tout ; à
+   * privilégier la gauche, très loin en dessous. Or c'est la distance au point
+   * de départ qui décide de la retrouver ou non.
+   */
+  moveNodeToFreeSlot(node) {
+    if (!node.el) return;
+    const width = node.el.offsetWidth || 220;
+    const height = node.el.offsetHeight || 160;
+    const gap = 28;
+    const obstacles = this.levelObstacleRects(node, node.parentId);
+    const start = this.levelStartPosition();
+
+    const corners = (from, offsets) => [...new Set([from, ...offsets].map(offset => Math.round(offset)))]
+      .filter(offset => offset >= Math.round(from));
+    const xs = corners(start.x, obstacles.map(rect => rect.right + gap));
+    const ys = corners(start.y, obstacles.map(rect => rect.bottom + gap));
+
+    const candidates = [];
+    xs.forEach(x => ys.forEach(y => candidates.push({ x, y })));
+    // Du plus proche au plus lointain, à égalité le plus haut puis le plus à
+    // gauche : deux plans de travail identiques donnent la même place.
+    candidates.sort((a, b) => {
+      const distance = (point) => (point.x - start.x) ** 2 + (point.y - start.y) ** 2;
+      return distance(a) - distance(b) || a.y - b.y || a.x - b.x;
+    });
+
+    // Sous le plus bas des obstacles, rien ne gêne : ce repli est toujours
+    // libre, et la recherche ne peut donc pas rendre une place déjà occupée.
+    const placement = candidates.find(({ x, y }) => {
+      const candidate = { left: x, top: y, right: x + width, bottom: y + height, width, height };
+      return !obstacles.some(rect => this.getOverlap(candidate, rect));
+    }) || { x: start.x, y: obstacles.reduce((bottom, rect) => Math.max(bottom, rect.bottom + gap), start.y) };
+
+    node.el.style.left = `${Math.round(placement.x)}px`;
+    node.el.style.top = `${Math.round(placement.y)}px`;
+    node.groupPositioned = true;
+    node.awaitingStartPlacement = false;
+  }
+
+  nodeOverlapsLevel(node) {
+    if (!node.el) return false;
+    const source = this.getElementRect(node.el);
+    return this.levelObstacleRects(node, node.parentId).some(rect => this.getOverlap(source, rect));
+  }
+
+  /**
+   * Cartes libres arrivées pendant qu'un autre niveau était à l'écran : leur
+   * place ne pouvait pas être calculée faute de pouvoir les mesurer. Elle l'est
+   * à l'ouverture du niveau, dans l'ordre où elles sont arrivées.
+   */
+  placeNodesAwaitingStart(parentId) {
+    [...this.nodes.values()]
+      .filter(node => node.awaitingStartPlacement && node.parentId === parentId && node.el)
+      .forEach(node => this.moveNodeToFreeSlot(node));
   }
 
   // Resolve only the layout produced when the graph is first built from form
@@ -4016,18 +4121,25 @@ class GraphEngine {
   /**
    * Pose la carte d'un élément qu'un autre participant vient d'ajouter.
    *
-   * Placement identique à celui d'un ajout local (`createChildNode`) : la carte
-   * arrive dans son cadre, à la suite des autres, et rien autour ne bouge.
+   * Un élément de collection arrive dans son cadre, à la suite des autres, comme
+   * l'aurait fait un ajout local. Un objet fixe, lui, n'a pas de cadre : sa
+   * place se calculait sur le nombre de cartes libres du niveau
+   * (`getStandalonePosition`), un compte qui ne dit rien de l'endroit où elles
+   * sont. La carte partait donc dans le vide, souvent hors de l'écran de celui
+   * qui lit — et personne ne recadre l'écran de personne. Elle est désormais
+   * posée au point de départ du niveau, le seul repère que tous les
+   * participants partagent.
+   *
+   * Dans les deux cas, rien autour ne bouge.
    */
   adoptNode(field, instanceKey, values, parentId) {
     const parentNode = parentId === null ? null : this.nodes.get(parentId);
     if (parentId !== null && !parentNode) return null;
 
+    const isFreeNode = !isCollectionField(field);
     let x = null;
     let y = null;
-    if (!isCollectionField(field)) {
-      ({ x, y } = this.getStandalonePosition(parentId));
-    } else if (parentNode) {
+    if (!isFreeNode && parentNode) {
       x = 300;
       y = 40 + parentNode.childIds.size * 180;
     }
@@ -4042,6 +4154,11 @@ class GraphEngine {
     node.imported = true;
     this.markSubtreeImported(node);
 
+    if (isFreeNode) {
+      this.placeAdoptedFreeNode(node);
+      return nodeId;
+    }
+
     const position = this.placeNodeInGroup(node, x, y);
     node.el.style.left = `${Math.round(position.x)}px`;
     node.el.style.top = `${Math.round(position.y)}px`;
@@ -4054,6 +4171,34 @@ class GraphEngine {
     }
     this.resolveCollisionsAfterInsert(node);
     return nodeId;
+  }
+
+  /**
+   * Pose au départ du niveau la carte libre qu'un autre participant vient
+   * d'ajouter.
+   *
+   * Un niveau qui n'est pas à l'écran ne se mesure pas — sous `display: none`,
+   * une carte n'a ni largeur ni hauteur, et tout se croiserait à l'origine : la
+   * carte est alors marquée, et placée à l'ouverture du niveau.
+   */
+  placeAdoptedFreeNode(node) {
+    if (node.parentId !== this.currentParentId) {
+      node.awaitingStartPlacement = true;
+      const start = this.levelStartPosition();
+      node.el.style.left = `${Math.round(start.x)}px`;
+      node.el.style.top = `${Math.round(start.y)}px`;
+      return;
+    }
+
+    this.moveNodeToFreeSlot(node);
+    requestAnimationFrame(() => {
+      if (!node.el || !this.nodes.has(node.id) || node.parentId !== this.currentParentId) return;
+      // La hauteur d'une carte n'est définitive qu'une fois affichée. Le créneau
+      // n'est repris qu'en cas de recouvrement : le recalculer à chaque fois
+      // ferait sauter la carte juste après son apparition.
+      if (this.nodeOverlapsLevel(node)) this.moveNodeToFreeSlot(node);
+      this.updateAllConnections();
+    });
   }
 
   markSubtreeImported(node) {

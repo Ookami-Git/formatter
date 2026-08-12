@@ -430,7 +430,9 @@ Quand plusieurs personnes ouvrent le même projet :
   brouillon commun et apparaissent chez les autres — un ajout fait en mode formulaire apparaît
   comme un nœud chez qui travaille en mode graphique ;
 - ce que vous êtes en train de saisir n'est jamais écrasé, et le canvas reste le vôtre : la carte
-  ajoutée par quelqu'un d'autre se pose sans déplacer celles que vous avez disposées, ni le cadrage ;
+  ajoutée par quelqu'un d'autre se pose sans déplacer celles que vous avez disposées, ni le cadrage.
+  Un élément de liste arrive dans le cadre de sa collection ; un bloc, à la première place libre à
+  côté de la carte verte du niveau ;
 - un **arrivant reprend le brouillon en cours** ; celui-ci survit 30 minutes au départ du dernier
   participant, et disparaît à la publication ;
 - publication, changement de branche source, rechargement du schéma et suppression de la copie locale
